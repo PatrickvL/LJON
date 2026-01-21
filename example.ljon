@@ -1,0 +1,92 @@
+# Example LJON configuration file
+# LJON v0.1 - Line-based JSON-like Object Notation
+
+title:"LJON Example Configuration"
+version:1
+
+# Database configuration (nested object with explicit closure)
+database:
+  server:localhost
+  port:5432
+  enabled:true
+  username:admin
+  password:secret123
+;
+
+# Application settings
+app:
+  name:MyApplication
+  debug:false
+  max_connections:100
+  timeout:30.5
+;
+
+# Simple typed array
+values<int>:[
+  1
+  2
+  3
+]
+# Compound typed array with alias definition
+books<Book:{id<int>,title<string>,author<string>}>:[
+  1,Dune,"Frank Herbert"
+  2,Foundation,"Isaac Asimov"
+  3,Neuromancer,"William Gibson"
+]
+
+# Reusing the Book alias
+morebooks<Book>:[
+  4,"The Left Hand of Darkness","Ursula K. Le Guin"
+  5,"Snow Crash","Neal Stephenson"
+]
+
+# Nested configuration with explicit closures
+monitoring:
+  enabled:true
+  interval:60
+  endpoints<string>:[
+    /health
+    /metrics
+    /status
+  ]
+  alerts:
+    email:admin@example.com
+    sms:+1234567890
+    threshold:90
+  ;
+;
+
+# Demonstrating quoting rules
+strings:
+  no_quotes:simple_value
+  with_space:"needs quotes"
+  with_colon:"key:value"
+  with_semicolon:"value;end"
+  escaped_quote:"He said ""hello"""
+;
+
+# Float values
+metrics:
+  cpu_usage:75.5
+  memory_usage:82.3
+  response_time:0.045
+;
+
+# Boolean values
+flags:
+  feature_a:true
+  feature_b:false
+  legacy_mode:false
+;
+# Another compound array with alias
+servers<Server:{ip<string>,port<int>,role<string>}>:[
+  192.168.1.10,5432,primary
+  192.168.1.11,5432,backup
+  192.168.1.12,5432,readonly
+]
+
+# Additional servers using the Server alias
+moreservers<Server>:[
+  192.168.1.13,5432,readonly
+  192.168.1.14,5432,readonly
+]
