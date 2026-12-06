@@ -258,6 +258,32 @@ escaped_quote:"He said ""hello"""
     std::cout << "Escaped quote: " << root->get("escaped_quote").as_string() << "\n";
 }
 
+// Example 8: Writing LJON
+void example_writing() {
+    std::cout << "\n=== Example 8: Writing LJON ===\n";
+
+    ljon::Object config;
+    config.insert("name", ljon::Value("My App"));
+    config.insert("port", ljon::Value(8080));
+
+    // An alias is written out on first use and referenced afterwards
+    ljon::TypeDescriptor user_type =
+        ljon::TypeDescriptor::compound({{"id", "int"}, {"name", "string"}}).with_alias("User");
+    auto users = std::make_shared<ljon::Array>(user_type);
+    auto user = std::make_shared<ljon::Object>();
+    user->insert("id", ljon::Value(1));
+    user->insert("name", ljon::Value("Smith, John"));
+    users->push_back(ljon::Value(user));
+    config.insert("users", ljon::Value(users));
+    config.insert("more_users", ljon::Value(std::make_shared<ljon::Array>(user_type)));
+
+    try {
+        std::cout << ljon::Writer::to_string(config);
+    } catch (const std::exception& e) {
+        std::cerr << "Write error: " << e.what() << "\n";
+    }
+}
+
 int main() {
     std::cout << "LJON Parser Examples\n";
     std::cout << "====================\n";
@@ -269,6 +295,7 @@ int main() {
     example_parse_string();
     example_explicit_closures();
     example_reserved_chars();
+    example_writing();
     
     return 0;
 }

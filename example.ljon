@@ -1,5 +1,5 @@
 # Example LJON configuration file
-# LJON v0.1 - Line-based JSON-like Object Notation
+# LJON v0.2 - Line-based JSON-like Object Notation
 
 title:"LJON Example Configuration"
 version:1
@@ -63,6 +63,9 @@ strings:
   with_colon:"key:value"
   with_semicolon:"value;end"
   escaped_quote:"He said ""hello"""
+  two_lines:"first line\nsecond line"
+  windows_path:"C:\\Users\\Name"
+  zip_code:01234
 ;
 
 # Float values
@@ -89,4 +92,14 @@ servers<Server:{ip<string>,port<int>,role<string>}>:[
 moreservers<Server>:[
   192.168.1.13,5432,readonly
   192.168.1.14,5432,readonly
+]
+
+# An alias for a predefined type, dates, and null fields (empty) in rows
+releases<Release:{version<string>,date<ISODATE>,notes<string>}>:[
+  0.1,2026-01-21,Initial version
+  0.2,"2026-12-06T12:00:00Z",
+]
+ports<Port:int>:[
+  80
+  443
 ]

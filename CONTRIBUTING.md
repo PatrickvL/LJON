@@ -18,7 +18,7 @@ If you find a bug, please create an issue with:
 Feature requests are welcome! Please create an issue describing:
 - The enhancement you'd like to see
 - Why it would be useful
-- How it aligns with the LJON v0.1 specification
+- How it aligns with the LJON v0.2 specification
 
 ### Pull Requests
 
@@ -26,7 +26,7 @@ Feature requests are welcome! Please create an issue describing:
 2. Create a feature branch (`git checkout -b feature/amazing-feature`)
 3. Make your changes
 4. Ensure code compiles without warnings with C++17
-5. Test your changes with the example program
+5. Add tests for your change to `tests/ljon_tests.cpp` and run the suite
 6. Commit your changes (`git commit -m 'Add amazing feature'`)
 7. Push to your branch (`git push origin feature/amazing-feature`)
 8. Open a Pull Request
@@ -42,30 +42,29 @@ Feature requests are welcome! Please create an issue describing:
 
 ### Testing
 
-When making changes:
-- Build and run [`ljon_example.cpp`](ljon_example.cpp)
-- Verify all 7 examples pass successfully
-- Test with various LJON files
-- Consider edge cases and error conditions
+Every change needs a test in [`tests/ljon_tests.cpp`](tests/ljon_tests.cpp):
+- A bug fix adds the input that showed the bug
+- A new rule adds both an accepted and a rejected input, with the expected line and message
+- Anything the reader accepts must survive a write and re-read unchanged
+
+Run the suite with `ctest` (see below). CI runs it with GCC, Clang, sanitizers, macOS and MSVC.
 
 ### Specification Compliance
 
-All changes must comply with the [LJON v0.1 specification](ljon_v0.1_specification.md). The parser should:
-- Maintain deterministic parsing
-- Preserve line-based semantics
-- Support all required type declarations (including type aliases)
-- Handle explicit closures correctly
-- Properly implement indentation rules
-- Support alias definition and reuse
+All changes must comply with the [LJON v0.2 specification](ljon_v0.2_specification.md). A change to the format itself updates the specification, the tests and the implementation together. The parser must:
+- Reject every input the specification does not allow, with a line number
+- Never repair, truncate or skip input
+- Stay line-driven and non-recursive
 
 ## Development Setup
 
 ```bash
-git clone https://github.com/patrickvl/LJON.git
+git clone https://github.com/PatrickvL/LJON.git
 cd LJON
 mkdir build && cd build
 cmake .. -DLJON_BUILD_EXAMPLES=ON
 cmake --build .
+ctest --output-on-failure
 ./ljon_example
 ```
 
