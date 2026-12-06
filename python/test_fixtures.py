@@ -123,7 +123,7 @@ def extra_checks():
     check("128 nested blocks accepted", raises(Exception, ljon.loads, depth_ok) is False)
     depth_bad = "".join("a:\n" for _ in range(129)) + ";\n" * 129
     check("129 nested blocks rejected", raises(ljon.LjonError, ljon.loads, depth_bad))
-    check("unclosed block reports no line", _line_of("a:\n x:1\n") is None)
+    check("unclosed block reports its opening line", _line_of("a:\n x:1\n") == 1)
     check("error carries its line", _line_of("a:1\nb:2 \n") == 2)
 
 

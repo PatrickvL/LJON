@@ -1108,8 +1108,9 @@ public:
     void finish() {
         if (stack_.size() > 1) {
             const Frame& f = stack_.back();
-            fail(std::string("unclosed ") + (f.is_array ? "array (missing ']')" : "object (missing ';')") +
-                 ", opened at line " + std::to_string(f.line));
+            // Reported at the line that opened the innermost unclosed block (section 8).
+            throw ParseError(f.line, std::string("unclosed ") +
+                                         (f.is_array ? "array (missing ']')" : "object (missing ';')"));
         }
     }
 

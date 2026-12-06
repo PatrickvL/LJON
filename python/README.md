@@ -18,8 +18,8 @@ ljon.LjonError                    # ValueError subclass; .line is the 1-based li
 * Reading validates everything the specification requires. Duplicate keys keep the
   last value at the first position; `decimal` and `ISODATE` values stay `str`.
   Nesting is limited to 128 open blocks.
-* `LjonError.line` is `None` when no single line is to blame (a block still open
-  at the end of the input).
+* `LjonError.line` is the line of the error; for a block still open at the end
+  of the input, the line that opened the innermost such block.
 * Writing produces the canonical encoding byte for byte. `typed=False` is the
   untyped variant, `counts=True` writes closers as `]N`. NaN, infinities, ints
   outside 64 bits and lone surrogates raise `LjonError`; unsupported types and

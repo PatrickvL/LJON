@@ -86,7 +86,7 @@ The key is followed immediately by `:` or `<`.
 
 ### 3.2 Duplicate Keys
 
-Duplicate keys are **allowed** and every entry is kept, in document order. They are discouraged. An API that looks up a single value by key returns the **last** entry.
+Duplicate keys are **allowed** and discouraged. The document's data holds every entry, in document order, and an API that looks up a single value by key returns the **last** entry. An API whose objects hold each key once (such as a JSON object, §10) keeps the last value, at the position of the first entry with that key.
 
 ---
 
@@ -322,7 +322,7 @@ db1,5432,primary
 
 ## 8. Errors
 
-A conforming reader MUST reject every document that violates this specification and SHOULD report the line number. It MUST NOT return partial data for a rejected document. A reader MAY limit nesting depth and MUST report exceeding its limit as an error.
+A conforming reader MUST reject every document that violates this specification and SHOULD report the line number: the line where the violation is found, or, for a block still open at the end of the document, the line that opened the innermost unclosed block. It MUST NOT return partial data for a rejected document. A reader MAY limit nesting depth and MUST report exceeding its limit as an error.
 
 ---
 

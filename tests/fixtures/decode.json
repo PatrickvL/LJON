@@ -513,13 +513,15 @@
     },
     {
       "name": "unclosed object",
-      "input": "db:\n  host:x\n",
-      "error": true
+      "input": "a:1\ndb:\n  host:x\n  opts:\n  ;\n",
+      "error": true,
+      "line": 2
     },
     {
       "name": "unclosed array",
-      "input": "v<int>:[\n1\n",
-      "error": true
+      "input": "v<any>:[\n1\n<int>:[\n2\n]\n",
+      "error": true,
+      "line": 1
     },
     {
       "name": "array without a type",
@@ -854,6 +856,12 @@
     {
       "name": "array opener without a key inside an object",
       "input": "a:1\n<int>:[\n]\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "unclosed blocks: the innermost is reported",
+      "input": "a:\n  b:\n    c:1\n",
       "error": true,
       "line": 2
     }

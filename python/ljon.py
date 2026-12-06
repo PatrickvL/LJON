@@ -427,8 +427,8 @@ class _Reader:
     def finish(self) -> Any:
         if len(self.stack) > 1:
             f = self.stack[-1]
-            raise LjonError("unclosed %s, opened at line %d" %
-                            ("array (missing ']')" if f.is_array else "object (missing ';')", f.line))
+            raise LjonError("unclosed %s" % ("array (missing ']')" if f.is_array else "object (missing ';')"),
+                            f.line)
         return self.root_value
 
     # -- structure
