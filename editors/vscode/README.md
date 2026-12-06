@@ -7,7 +7,7 @@ hints for `.ljon` files (LJON v0.3).
 script against `example.ljon` (each line is claimed by the intended rule); the
 extension has not been loaded in VS Code, and it is not published.
 
-To try it, copy or link this directory into your extensions folder and reload:
+To try it, link this directory into your extensions folder (run from the repository root) and reload the window:
 
 ```bash
 ln -s "$PWD/editors/vscode" ~/.vscode/extensions/ljon-0.3.0
