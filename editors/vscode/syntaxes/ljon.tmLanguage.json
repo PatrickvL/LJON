@@ -1,0 +1,120 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "LJON",
+  "scopeName": "source.ljon",
+  "fileTypes": ["ljon"],
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#closer" },
+    { "include": "#type-definition" },
+    { "include": "#array-opener" },
+    { "include": "#object-opener" },
+    { "include": "#entry" },
+    { "include": "#row" }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.number-sign.ljon",
+      "match": "^\\s*#.*$"
+    },
+    "closer": {
+      "match": "^\\s*(;|\\](\\d*))$",
+      "captures": {
+        "1": { "name": "punctuation.section.block.end.ljon" },
+        "2": { "name": "constant.numeric.count.ljon" }
+      }
+    },
+    "type-definition": {
+      "begin": "^\\s*(?=<.*>$)",
+      "end": "$",
+      "patterns": [{ "include": "#type" }]
+    },
+    "array-opener": {
+      "begin": "^\\s*(\"(?:[^\"]|\"\")*\"|[A-Za-z_][A-Za-z0-9_]*)?(?=<.*>:\\[$)",
+      "end": "(:)(\\[)$",
+      "beginCaptures": { "1": { "name": "entity.name.tag.key.ljon" } },
+      "endCaptures": {
+        "1": { "name": "punctuation.separator.key-value.ljon" },
+        "2": { "name": "punctuation.section.block.begin.ljon" }
+      },
+      "patterns": [{ "include": "#type" }]
+    },
+    "object-opener": {
+      "match": "^\\s*(\"(?:[^\"]|\"\")*\"|[A-Za-z_][A-Za-z0-9_]*)?(:)$",
+      "captures": {
+        "1": { "name": "entity.name.tag.key.ljon" },
+        "2": { "name": "punctuation.section.block.begin.ljon" }
+      }
+    },
+    "entry": {
+      "begin": "^\\s*(\"(?:[^\"]|\"\")*\"|[A-Za-z_][A-Za-z0-9_]*)(:)(?=.)",
+      "end": "$",
+      "beginCaptures": {
+        "1": { "name": "entity.name.tag.key.ljon" },
+        "2": { "name": "punctuation.separator.key-value.ljon" }
+      },
+      "patterns": [{ "include": "#whole-value" }]
+    },
+    "row": {
+      "begin": "^\\s*(?=\\S)",
+      "end": "$",
+      "patterns": [
+        { "include": "#quoted" },
+        { "name": "punctuation.separator.cell.ljon", "match": "," },
+        { "name": "constant.language.null.ljon", "match": "(?<=^|,|\\s)~(?=,|$)" },
+        { "name": "constant.language.boolean.ljon", "match": "(?<=^|,|\\s)(true|false)(?=,|$)" },
+        {
+          "name": "constant.numeric.ljon",
+          "match": "(?<=^|,|\\s)-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?(?=,|$)"
+        }
+      ]
+    },
+    "whole-value": {
+      "patterns": [
+        { "include": "#quoted" },
+        { "name": "constant.language.null.ljon", "match": "(?<=:)~$" },
+        { "name": "constant.language.boolean.ljon", "match": "(?<=:)(true|false)$" },
+        {
+          "name": "constant.numeric.ljon",
+          "match": "(?<=:)-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?$"
+        }
+      ]
+    },
+    "quoted": {
+      "name": "string.quoted.double.ljon",
+      "begin": "\"",
+      "end": "\"(?!\")",
+      "patterns": [
+        { "name": "constant.character.escape.ljon", "match": "\"\"|\\\\[\\\\nrt]|\\\\u[0-9A-Fa-f]{4}" },
+        { "name": "invalid.illegal.escape.ljon", "match": "\\\\." }
+      ]
+    },
+    "type": {
+      "patterns": [
+        { "name": "string.quoted.double.field.ljon", "match": "\"(?:[^\"]|\"\")*\"" },
+        { "name": "support.type.ljon", "match": "\\b(any|int|float|decimal|string|bool|ISODATE)\\b" },
+        {
+          "match": "(?<=<)([A-Za-z_][A-Za-z0-9_]*)(:)",
+          "captures": {
+            "1": { "name": "entity.name.type.alias.ljon" },
+            "2": { "name": "punctuation.separator.alias.ljon" }
+          }
+        },
+        { "name": "entity.name.type.alias.ljon", "match": "(?<=<)[A-Za-z_][A-Za-z0-9_]*(?=>)" },
+        {
+          "begin": "\\(",
+          "end": "\\)",
+          "name": "meta.constraint.ljon",
+          "patterns": [
+            { "name": "keyword.operator.range.ljon", "match": "\\.\\.|\\|" },
+            { "name": "constant.numeric.ljon", "match": "-?[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?" },
+            { "name": "constant.other.enum-member.ljon", "match": "[^|().]+" }
+          ]
+        },
+        { "name": "keyword.operator.nullable.ljon", "match": "\\?" },
+        { "name": "punctuation.definition.type.ljon", "match": "[<>{},]" },
+        { "name": "variable.other.field.ljon", "match": "[A-Za-z_][A-Za-z0-9_]*" }
+      ]
+    }
+  }
+}

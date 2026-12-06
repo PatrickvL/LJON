@@ -36,3 +36,7 @@ vcpkg_installed/
 # OS specific
 .DS_Store
 Thumbs.db
+
+# Python
+__pycache__/
+*.pyc

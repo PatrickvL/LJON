@@ -1,10 +1,15 @@
-// LJON v0.2 test suite. No test framework: each CHECK reports its own line.
+// LJON v0.3 tests of the C++ API. The format itself is covered by the
+// conformance fixtures (tests/fixtures, run by fixture_tests); this file
+// covers what they cannot: the value model, the event reader, the streaming
+// writer, the formatter, options, files and streams, and robustness.
+// No test framework: each CHECK reports its own line.
 // Usage: ljon_tests [path/to/example.ljon]
 
 #include "ljon_parser.h"
 
 #include <cstdint>
 #include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <sstream>
@@ -25,620 +30,630 @@ static int g_failures = 0;
         }                                                                        \
     } while (0)
 
-// Parses text that must be valid; returns the root (empty object on failure).
-static std::shared_ptr<Object> ok_at(int src_line, const std::string& text) {
+#define CHECK_EQ(got, want)                                                      \
+    do {                                                                         \
+        ++g_checks;                                                              \
+        const std::string got_ = (got), want_ = (want);                          \
+        if (got_ != want_) {                                                     \
+            ++g_failures;                                                        \
+            std::printf("FAIL %s:%d: got\n%s\nexpected\n%s\n", __FILE__, __LINE__, got_.c_str(), want_.c_str()); \
+        }                                                                        \
+    } while (0)
+
+#define CHECK_THROWS(expr)                                                       \
+    do {                                                                         \
+        ++g_checks;                                                              \
+        bool threw_ = false;                                                     \
+        try { expr; } catch (const std::exception&) { threw_ = true; }           \
+        if (!threw_) {                                                           \
+            ++g_failures;                                                        \
+            std::printf("FAIL %s:%d: expected an exception: %s\n", __FILE__, __LINE__, #expr); \
+        }                                                                        \
+    } while (0)
+
+// Parses text that must be valid; returns the root value (null on failure).
+static Value ok_at(int src_line, const std::string& text) {
     auto r = Parser::parse_string(text);
     ++g_checks;
     if (!r) {
         ++g_failures;
         std::printf("FAIL line %d: expected success, got: %s\n", src_line, r.error.c_str());
-        return std::make_shared<Object>();
+        return Value();
     }
-    return r.object;
+    return r.value;
 }
 #define OK(text) ok_at(__LINE__, text)
 
-// Parses text that must fail at `line` with a message containing `needle`.
-static void err_at(int src_line, const std::string& text, size_t line, const std::string& needle) {
+// Parses text that must fail at `line` (0: not tied to a line).
+static void err_at(int src_line, const std::string& text, size_t line) {
     auto r = Parser::parse_string(text);
     ++g_checks;
     if (r) {
         ++g_failures;
-        std::printf("FAIL line %d: expected an error containing '%s', got success\n", src_line, needle.c_str());
-    } else if (r.line != line || r.error.find(needle) == std::string::npos || r.object) {
+        std::printf("FAIL line %d: expected an error, got success\n", src_line);
+    } else if (r.line != line || r.error.empty() || r.object) {
         ++g_failures;
-        std::printf("FAIL line %d: expected line %zu '%s', got: %s\n", src_line, line, needle.c_str(),
-                    r.error.c_str());
+        std::printf("FAIL line %d: expected an error on line %zu, got: %s\n", src_line, line, r.error.c_str());
     }
 }
-#define ERR(text, line, needle) err_at(__LINE__, text, line, needle)
+#define ERR(text, line) err_at(__LINE__, text, line)
 
-static void test_object_entries() {
-    auto o = OK("title:My Application\nnext:1\n");
-    CHECK(o->get("title").as_string() == "My Application");
-    CHECK(o->get("next").as_int() == 1);
+static void test_values() {
+    Value null, b(true), i(42), f(1.5), s("text"), s2(std::string("text")), n(nullptr);
+    CHECK(null.is_null() && n.is_null() && null == n);
+    CHECK(b.is_bool() && b.as_bool());
+    CHECK(i.is_int() && i.as_int() == 42 && i.as_float() == 42.0);
+    CHECK(f.is_float() && f.as_float() == 1.5);
+    CHECK(s.is_string() && s.as_string() == "text" && s == s2);
+    CHECK(i != f && Value(1) != Value(1.0) && Value("1") != Value(1));
+    CHECK(null.is_scalar() && s.is_scalar());
+    CHECK_THROWS(s.as_int());
+    CHECK_THROWS(i.as_string());
+    CHECK_THROWS(f.as_int());
+    CHECK_THROWS(null.as_object());
+    CHECK(s.value_or<int64_t>(7) == 7);
+    CHECK(i.value_or<int64_t>(7) == 42);
+    CHECK(null.value_or<std::string>("d") == "d");
 
-    o = OK("email:admin@example.com\nsms:+1234567890\nip:192.168.1.10\nd:2024-01-15\nname:caf\xC3\xA9\n");
-    CHECK(o->get("email").as_string() == "admin@example.com");
-    CHECK(o->get("sms").as_string() == "+1234567890");
-    CHECK(o->get("ip").as_string() == "192.168.1.10");
-    CHECK(o->get("d").as_string() == "2024-01-15");
-    CHECK(o->get("name").as_string() == "caf\xC3\xA9");
-
-    CHECK(o->get("missing").is_null());
-    CHECK(!o->contains("missing"));
-
-    // Last line without a terminator, CRLF line endings, empty document.
-    CHECK(OK("a:1")->get("a").as_int() == 1);
-    o = OK("a:x\r\nb:\r\n  c:2\r\n;\r\n");
-    CHECK(o->get("a").as_string() == "x");
-    CHECK(o->get("b").as_object()->get("c").as_int() == 2);
-    CHECK(OK("")->empty());
-    CHECK(OK("\n\n# only a comment\n")->empty());
+    auto arr = std::make_shared<Array>(TypeDescriptor::predefined("int"));
+    arr->push_back(Value(1));
+    arr->push_back(Value(2));
+    Value av(arr);
+    CHECK(av.is_array() && !av.is_scalar() && av.as_array()->size() == 2);
+    CHECK(av.as_array()->at(1).as_int() == 2);
+    CHECK_THROWS(av.as_array()->at(2));
+    CHECK(av.as_array()->get_type() && av.as_array()->get_type()->type_name == "int");
 }
 
-static void test_inference() {
-    auto o = OK("i:42\nn:-7\nz:0\nf:1.5\ne:1.5e3\ne2:1e5\ne3:2E-3\nt:true\nb:false\n"
-                "zip:01234\nplus:+5\ndot:.5\ntrail:1.\nneg0:-0\nword:True\nq:\"42\"\nqt:\"true\"\n");
-    CHECK(o->get("i").is_int() && o->get("i").as_int() == 42);
-    CHECK(o->get("n").as_int() == -7);
-    CHECK(o->get("z").as_int() == 0);
-    CHECK(o->get("f").is_float() && o->get("f").as_float() == 1.5);
-    CHECK(o->get("e").is_float() && o->get("e").as_float() == 1500.0);
-    CHECK(o->get("e2").is_float() && o->get("e2").as_float() == 100000.0);
-    CHECK(o->get("e3").as_float() == 0.002);
-    CHECK(o->get("t").as_bool() == true);
-    CHECK(o->get("b").as_bool() == false);
-    CHECK(o->get("zip").is_string() && o->get("zip").as_string() == "01234");
-    CHECK(o->get("plus").is_string());
-    CHECK(o->get("dot").is_string());
-    CHECK(o->get("trail").is_string());
-    CHECK(o->get("neg0").is_int() && o->get("neg0").as_int() == 0);
-    CHECK(o->get("word").is_string());
-    CHECK(o->get("q").is_string() && o->get("q").as_string() == "42");
-    CHECK(o->get("qt").is_string() && o->get("qt").as_string() == "true");
+static void test_objects() {
+    Object o;
+    o.insert("a", Value(1));
+    o.insert("b", Value(2));
+    o.insert("a", Value(3));   // replaces, keeps the first position
+    CHECK(o.size() == 2 && o.entries()[0].first == "a" && o.get("a").as_int() == 3);
+    o.append("a", Value(4));   // keeps the duplicate; get returns the last
+    CHECK(o.size() == 3 && o.get("a").as_int() == 4 && o.get_all("a").size() == 2);
+    CHECK(o.contains("b") && !o.contains("c") && o.get("c").is_null());
+    o["c"] = Value("x");
+    CHECK(o.get("c").as_string() == "x");
+    CHECK(o.erase("a") == 2 && o.size() == 2 && !o.contains("a"));
+    CHECK(o.erase("zz") == 0);
 
-    o = OK("max:9223372036854775807\nmin:-9223372036854775808\n");
-    CHECK(o->get("max").as_int() == std::numeric_limits<int64_t>::max());
-    CHECK(o->get("min").as_int() == std::numeric_limits<int64_t>::min());
-    ERR("a:1\nn:99999999999999999999\n", 2, "does not fit in 64 bits");
-    ERR("n:-9223372036854775809\n", 1, "does not fit in 64 bits");
-    ERR("f:1e999\n", 1, "out of range");
+    // The reader keeps duplicate keys; the last one wins on lookup.
+    auto r = Parser::parse_string("k:1\nj:0\nk:2\n");
+    CHECK(r && r.object && r.object->size() == 3 && r.object->get("k").as_int() == 2);
+    CHECK(r.object->get_all("k").size() == 2);
 }
 
-static void test_quoting() {
-    auto o = OK("a:\"needs quotes\"\nb:\"key:value\"\nc:\"He said \"\"hello\"\"\"\nd:\"\"\ne:\" lead\"\n"
-                "f:\"line1\\nline2\\ttab\\\\slash\\r\"\ng:\"\\u0041\\u00e9\\u20AC\"\nh:5\" disk\n");
-    CHECK(o->get("a").as_string() == "needs quotes");
-    CHECK(o->get("b").as_string() == "key:value");
-    CHECK(o->get("c").as_string() == "He said \"hello\"");
-    CHECK(o->get("d").is_string() && o->get("d").as_string().empty());
-    CHECK(o->get("e").as_string() == " lead");
-    CHECK(o->get("f").as_string() == "line1\nline2\ttab\\slash\r");
-    CHECK(o->get("g").as_string() == "A\xC3\xA9\xE2\x82\xAC");
-    CHECK(o->get("h").as_string() == "5\" disk");
-    ERR("i:C:\\dir\n", 1, "reserved character ':'");
-    CHECK(OK("i:C\\dir\n")->get("i").as_string() == "C\\dir");   // no escapes outside quotes
-
-    ERR("a:\"open\n", 1, "unterminated");
-    ERR("a:\"closed\"x\n", 1, "after the closing quote");
-    ERR("a:\"bad\\q\"\n", 1, "invalid escape");
-    ERR("a:\"bad\\\"\n", 1, "invalid escape");
-    ERR("a:\"\\u12\"\n", 1, "four hexadecimal digits");
-    ERR("a:\"\\ud800\"\n", 1, "surrogate");
-    ERR("a:\"tab\there\"\n", 1, "control character");
-    // A quoted value never continues on the next line.
-    ERR("a:\"line1\nline2\"\n", 1, "unterminated");
+static void test_roots_and_results() {
+    auto r = Parser::parse_string("a:1\n");
+    CHECK(r && r.object && r.value.is_object() && r.error.empty() && r.line == 0);
+    r = Parser::parse_string("");
+    CHECK(r && r.object && r.object->empty());
+    r = Parser::parse_string("<int>:[\n1\n]\n");
+    CHECK(r && !r.object && r.value.is_array() && r.value.as_array()->size() == 1);
+    r = Parser::parse_string("42\n");
+    CHECK(r && !r.object && r.value.is_int());
+    r = Parser::parse_string("a:1\nb\n");
+    CHECK(!r && !r.object && r.line == 2 && r.error.find("line 2") != std::string::npos);
+    r = Parser::parse_string("a:\n");
+    CHECK(!r && !r.error.empty());
 }
 
-static void test_reserved_and_whitespace() {
-    ERR("a:b:c\n", 1, "reserved character ':'");
-    ERR("a:x;y\n", 1, "reserved character ';'");
-    ERR("a:x[0]\n", 1, "reserved character '['");
-    ERR("a:x<y\n", 1, "reserved character '<'");
-    ERR("a:1 # trailing\n", 1, "reserved character '#'");
-    ERR("a: 1\n", 1, "whitespace");
-    ERR("a:1 \n", 1, "trailing whitespace");
-    ERR("a:1\t\n", 1, "trailing whitespace");
-    ERR("a :1\n", 1, "expected ':' after key 'a'");
-    ERR("a:x\ty\x01\n", 1, "control character");
-    // Whitespace-only lines are blank lines.
-    CHECK(OK("a:1\n   \n\t\nb:2\n")->size() == 2);
-    // Commas are ordinary outside compound rows.
-    CHECK(OK("a:x,y\n")->get("a").as_string() == "x,y");
-    auto o = OK("v<string>:[\na,b\n]\n");
-    CHECK(o->get("v").as_array()->at(0).as_string() == "a,b");
+static void test_types_are_exposed() {
+    Value v = OK("<Port:int(1..65535)>\n"
+                 "s<Server:{host<string>,port<Port>,role<string(a|b)?>,geo<{cc,zip<decimal(..10)>}>}>:[\n"
+                 "h,80,~,DK,9.5\n]\n"
+                 "p<Port>:[\n]\n");
+    auto type = v.as_object()->get("s").as_array()->get_type();
+    CHECK(type && type->is_compound() && type->alias == "Server" && type->fields.size() == 4);
+    if (type && type->fields.size() == 4) {
+        CHECK(type->leaf_count() == 5);
+        CHECK(type->fields[0].name == "host" && type->fields[0].type.type_name == "string");
+        const auto& port = type->fields[1].type;
+        CHECK(port.type_name == "int" && port.min == "1" && port.max == "65535" && port.alias.empty());   // a field holds the resolved type
+        const auto& role = type->fields[2].type;
+        CHECK(role.nullable && role.members.size() == 2 && role.members[1] == "b");
+        const auto& geo = type->fields[3].type;
+        CHECK(geo.is_compound() && geo.fields.size() == 2 && geo.fields[0].type.is_any());
+        CHECK(geo.fields[1].type.type_name == "decimal" && geo.fields[1].type.min.empty() &&
+              geo.fields[1].type.max == "10");
+    }
+    auto ptype = v.as_object()->get("p").as_array()->get_type();
+    CHECK(ptype && ptype->alias == "Port" && !ptype->same_type(TypeDescriptor::predefined("int")));
+    TypeDescriptor a = TypeDescriptor::compound({{"x", "int"}, {"y"}});
+    TypeDescriptor b = TypeDescriptor::compound({{"x", "int"}, {"y", "any"}}).with_alias("P");
+    CHECK(a.same_type(b));
+    CHECK(!a.same_type(TypeDescriptor::compound({{"x", "int"}})));
 }
 
-static void test_keys() {
-    CHECK(OK("_a1:1\nB_2:2\n")->size() == 2);
-    ERR("1st:1\n", 1, "expected a key");
-    ERR("my-key:1\n", 1, "expected ':' after key 'my'");
-    ERR("\"k\":1\n", 1, "expected a key");
-    ERR("justakey\n", 1, "expected ':' after key 'justakey'");
-    ERR(":1\n", 1, "expected a key");
-    ERR("caf\xC3\xA9:1\n", 1, "expected ':' after key 'caf'");
-}
-
-static void test_duplicate_keys_and_order() {
-    auto o = OK("b:1\na:2\nb:3\n");
-    CHECK(o->size() == 3);
-    CHECK(o->entries()[0].first == "b" && o->entries()[1].first == "a" && o->entries()[2].first == "b");
-    CHECK(o->get("b").as_int() == 3);   // last one
-    auto all = o->get_all("b");
-    CHECK(all.size() == 2 && all[0].as_int() == 1 && all[1].as_int() == 3);
-
-    Object built;
-    built.insert("k", Value(1));
-    built.insert("k", Value(2));        // insert replaces
-    built.append("k", Value(3));        // append adds
-    CHECK(built.size() == 2 && built.get("k").as_int() == 3);
-    built["k"] = Value(4);
-    built["new"] = Value("x");
-    CHECK(built.size() == 3 && built.get("k").as_int() == 4);
-    CHECK(built.erase("k") == 2 && built.size() == 1);
-}
-
-static void test_blocks_and_indentation() {
-    // Closers alone define structure: any indentation, including none.
-    auto zero = OK("db:\nhost:x\nopts:\ndeep:1\n;\n;\nafter:1\n");
-    auto four = OK("db:\n    host:x\n    opts:\n\tdeep:1\n    ;\n;\nafter:1\n");
-    auto odd = OK("      db:\n host:x\n   opts:\n deep:1\n      ;\n  ;\n   after:1\n");
-    CHECK(Value(zero) == Value(four));
-    CHECK(Value(zero) == Value(odd));
-    CHECK(zero->get("db").as_object()->get("opts").as_object()->get("deep").as_int() == 1);
-    CHECK(zero->get("after").as_int() == 1);
-
-    // Empty object.
-    auto e = OK("empty:\n;\n");
-    CHECK(e->get("empty").is_object() && e->get("empty").as_object()->empty());
-
-    ERR("a:1\n;\nb:2\n", 2, "';' without an open object");
-    ERR("a:1\n]\n", 2, "']' without an open array");
-    ERR("db:\n  host:x\nafter:1\n", 3, "unclosed object (missing ';'), opened at line 1");
-    ERR("v<int>:[\n1\n", 2, "unclosed array (missing ']'), opened at line 1");
-    ERR("v<int>:[\n1\n;\n", 3, "reserved character ';'");
-    ERR("a:\n;;\n", 2, "expected a key");
-
-    // Nesting is bounded, and deep input does not recurse on the C++ stack.
+static void test_limits_and_encoding() {
+    // Nesting limit: default 128 below the root, adjustable.
     std::string deep;
-    for (int i = 0; i < 100000; i++) deep += "k:\n";
-    ERR(deep, 129, "nesting deeper than 128");
-    ParseOptions wide;
-    wide.max_depth = 200000;
-    std::string closed = deep;
-    for (int i = 0; i < 100000; i++) closed += ";\n";
-    CHECK(static_cast<bool>(Parser::parse_string(closed, wide)));
+    for (int i = 0; i < 129; i++) deep += "o:\n";
+    ERR(deep, 129);
+    std::string fits;
+    for (int i = 0; i < 128; i++) fits += "o:\n";
+    for (int i = 0; i < 128; i++) fits += ";\n";
+    OK(fits);
+    ParseOptions shallow;
+    shallow.max_depth = 1;
+    CHECK(Parser::parse_string("a:\nb:1\n;\n", shallow));
+    CHECK(!Parser::parse_string("a:\nb:\n;\n;\n", shallow));
+    CHECK(!Parser::parse_string("a<any>:[\n<int>:[\n]\n]\n", shallow));
+
+    // A very deep document is read and freed without recursion.
+    ParseOptions unlimited;
+    unlimited.max_depth = 200000;
+    std::string huge;
+    for (int i = 0; i < 100000; i++) huge += "o:\n";
+    for (int i = 0; i < 100000; i++) huge += ";\n";
+    CHECK(Parser::parse_string(huge, unlimited));
+
+    // Ill-formed UTF-8 is rejected wherever it appears.
+    ERR("a:\xC3\n", 1);                 // truncated sequence
+    ERR("a:\x80\n", 1);                 // lone continuation byte
+    ERR("a:\xC0\xAF\n", 1);             // overlong
+    ERR("a:\xED\xA0\x80\n", 1);         // surrogate
+    ERR("a:\xF4\x90\x80\x80\n", 1);     // beyond U+10FFFF
+    ERR("a:1\n# \xFF\n", 2);            // in a comment
+    ERR("v<string>:[\n\"\xC3\"\n]\n", 2);
+    OK("a:\xF0\x9F\x98\x80\n");
+    ERR(std::string("a:x\0y\n", 6), 1);   // NUL
+    ERR("a:x\x7Fy\n", 1);                 // DEL
 }
 
-static void test_comments() {
-    auto o = OK("# top\na:1\n   # indented comment\nv<string>:[\n# inside an array\nx\n]\nb:\n# inside an object\n;\n");
-    CHECK(o->size() == 3);
-    CHECK(o->get("v").as_array()->size() == 1);
-    ERR("v<string>:[\nx # no\n]\n", 2, "reserved character '#'");
-    CHECK(OK("v<string>:[\n\"#x\"\n]\n")->get("v").as_array()->at(0).as_string() == "#x");
-}
-
-static void test_basic_arrays() {
-    auto o = OK("i<int>:[\n1\n-2\n]\nf<float>:[\n1\n2.5\n1e3\n]\nb<bool>:[\ntrue\nfalse\n]\n"
-                "s<string>:[\n123\ntrue\n01234\nhello world\n\"\"\n]\nd<ISODATE>:[\n2024-01-15\n\"2024-01-15T10:00:00Z\"\n]\n"
-                "none<int>:[\n]\n");
-    auto i = o->get("i").as_array();
-    CHECK(i->size() == 2 && i->at(0).as_int() == 1 && i->at(1).as_int() == -2);
-    CHECK(i->get_type() && i->get_type()->is_predefined() && i->get_type()->type_name == "int");
-    auto f = o->get("f").as_array();
-    CHECK(f->size() == 3 && f->at(0).is_float() && f->at(0).as_float() == 1.0 && f->at(2).as_float() == 1000.0);
-    auto b = o->get("b").as_array();
-    CHECK(b->at(0).as_bool() && !b->at(1).as_bool());
-    auto s = o->get("s").as_array();
-    CHECK(s->size() == 5);
-    CHECK(s->at(0).is_string() && s->at(0).as_string() == "123");
-    CHECK(s->at(1).is_string() && s->at(1).as_string() == "true");
-    CHECK(s->at(2).as_string() == "01234");
-    CHECK(s->at(3).as_string() == "hello world");
-    CHECK(s->at(4).is_string() && s->at(4).as_string().empty());
-    auto d = o->get("d").as_array();
-    CHECK(d->at(0).as_string() == "2024-01-15" && d->at(1).as_string() == "2024-01-15T10:00:00Z");
-    CHECK(o->get("none").as_array()->empty());
-
-    ERR("v<int>:[\nabc\n]\n", 2, "'abc' is not a valid int");
-    ERR("v<int>:[\n1\n1.5\n]\n", 3, "'1.5' is not a valid int");
-    ERR("v<int>:[\n01\n]\n", 2, "not a valid int");
-    ERR("v<int>:[\n\"1\"\n]\n", 2, "quoted value where <int> is expected");
-    ERR("v<float>:[\nx\n]\n", 2, "not a valid float");
-    ERR("v<bool>:[\nyes\n]\n", 2, "not a valid bool");
-    ERR("v<int>:[\n99999999999999999999\n]\n", 2, "64 bits");
-    ERR("v<int>:[\nk:1\n]\n", 2, "reserved character ':'");
-    ERR("a:[\n1\n]\n", 1, "requires a type declaration");
-    ERR("a<int>:[1\n]\n", 1, "expected ':['");
-    ERR("a<int>:5\n", 1, "only arrays have a type declaration");
-    ERR("a<int>:\n;\n", 1, "only arrays have a type declaration");
-    ERR("a<integer>:[\n]\n", 1, "unknown type or undefined alias 'integer'");
-    ERR("a<Int>:[\n]\n", 1, "unknown type");
-    ERR("a<int:[\n]\n", 1, "alias name 'int' is a predefined type");
-    ERR("a<>:[\n]\n", 1, "expected a type name");
-    ERR("a<int\n", 1, "expected '>'");
-}
-
-static void test_compound_arrays() {
-    auto o = OK("s<{ip<string>,port<int>,role<string>}>:[\n"
-                "  192.168.1.10,5432,primary\n"
-                "  192.168.1.11,5432,backup\n"
-                "]\n");
-    auto s = o->get("s").as_array();
-    CHECK(s->size() == 2);
-    auto r0 = s->at(0).as_object();
-    CHECK(r0->get("ip").as_string() == "192.168.1.10");
-    CHECK(r0->get("port").as_int() == 5432);
-    CHECK(r0->get("role").as_string() == "primary");
-    CHECK(s->at(1).as_object()->get("ip").as_string() == "192.168.1.11");
-    CHECK(s->get_type()->is_compound() && s->get_type()->fields.size() == 3);
-
-    // Quoted fields, embedded commas and quotes, null and empty-string fields.
-    o = OK("b<{id<int>,title<string>,note<string>}>:[\n"
-           "1,Dune,Frank Herbert\n"
-           "2,\"Smith, John\",\"said \"\"hi\"\", left\"\n"
-           "3,,\"\"\n"
-           ",,\n"
-           "]\n");
-    auto b = o->get("b").as_array();
-    CHECK(b->size() == 4);
-    CHECK(b->at(0).as_object()->get("note").as_string() == "Frank Herbert");
-    CHECK(b->at(1).as_object()->get("title").as_string() == "Smith, John");
-    CHECK(b->at(1).as_object()->get("note").as_string() == "said \"hi\", left");
-    CHECK(b->at(2).as_object()->get("title").is_null());
-    CHECK(b->at(2).as_object()->contains("title"));
-    CHECK(b->at(2).as_object()->get("note").is_string() && b->at(2).as_object()->get("note").as_string().empty());
-    CHECK(b->at(3).as_object()->get("id").is_null());
-
-    // Declared types govern: a <string> field keeps leading zeros, a number field rejects text.
-    o = OK("z<{zip<string>,n<float>}>:[\n01234,7\n]\n");
-    auto z = o->get("z").as_array()->at(0).as_object();
-    CHECK(z->get("zip").is_string() && z->get("zip").as_string() == "01234");
-    CHECK(z->get("n").is_float() && z->get("n").as_float() == 7.0);
-    ERR("z<{n<int>}>:[\nabc\n]\n", 2, "'abc' is not a valid int");
-
-    // Row length is checked; a bad row never swallows the next one.
-    ERR("s<{a<int>,b<int>,c<int>}>:[\n1,2\n3,4,5\n]\n", 2, "row has 2 field(s), expected 3");
-    ERR("s<{a<int>,b<int>}>:[\n1,2\n1,2,3,4\n]\n", 3, "row has more than 2 field(s)");
-    ERR("s<{a<string>,b<int>}>:[\n\"x\"y,2\n]\n", 2, "expected ',' after the quoted value");
-    ERR("s<{a<int>,b<string>}>:[\n1,\"x\"y\n]\n", 2, "unexpected text after the quoted value");
-    ERR("s<{a<string>,b<int>}>:[\n\"x,2\n]\n", 2, "unterminated");
-    ERR("s<{a<string>,b<int>}>:[\nx , 2\n]\n", 2, "whitespace");
-
-    // Type syntax.
-    ERR("s<{a<wibble>}>:[\n1\n]\n", 1, "field 'a' has unknown type 'wibble'");
-    ERR("s<{a<int>,a<int>}>:[\n]\n", 1, "duplicate field 'a'");
-    ERR("s<{}>:[\n]\n", 1, "expected a field name");
-    ERR("s<{a<int>,}>:[\n]\n", 1, "expected a field name");
-    ERR("s<{a<int>>:[\n]\n", 1, "expected '}'");
-    ERR("s<{a}>:[\n]\n", 1, "expected '<' after the field name");
-    ERR("s<{a<int>}:[\n]\n", 1, "expected '>'");
-    ERR("s<{a<{b<int>}>}>:[\n]\n", 1, "expected a field type");
-    CHECK(OK("one<{a<int>}>:[\n1\n2\n]\n")->get("one").as_array()->size() == 2);
-}
-
-static void test_aliases() {
-    auto o = OK("books<Book:{id<int>,title<string>}>:[\n1,Dune\n]\n"
-                "more<Book>:[\n2,Foundation\n]\n"
-                "ports<Port:int>:[\n80\n]\n"
-                "more_ports<Port>:[\n443\n]\n"
-                "nested:\n  inner<Book>:[\n  3,Neuromancer\n  ]\n;\n");
-    CHECK(o->get("more").as_array()->at(0).as_object()->get("title").as_string() == "Foundation");
-    CHECK(o->get("more").as_array()->get_type()->alias == "Book");
-    CHECK(o->get("more_ports").as_array()->at(0).as_int() == 443);
-    CHECK(o->get("more_ports").as_array()->get_type()->alias == "Port");
-    CHECK(o->get("nested").as_object()->get("inner").as_array()->size() == 1);
-
-    ERR("a<Book>:[\n]\n", 1, "undefined alias 'Book'");
-    ERR("a<int:{x<int>}>:[\n]\n", 1, "alias name 'int' is a predefined type");
-    ERR("a<A:int>:[\n]\nb<B:A>:[\n]\n", 3, "alias 'B' must name a predefined or compound type");
-    ERR("a<A:>:[\n]\n", 1, "expected a type after ':'");
-    // Redefinition is allowed and applies from that line on.
-    o = OK("a<T:int>:[\n1\n]\nb<T:string>:[\nx\n]\nc<T>:[\ny\n]\n");
-    CHECK(o->get("c").as_array()->at(0).as_string() == "y");
-}
-
-static void test_encoding() {
-    ERR("\xEF\xBB\xBF" "a:1\n", 1, "byte order mark");
-    ERR("a:1\nb:\xFF\n", 2, "invalid UTF-8");
-    ERR("a:\xC0\x80\n", 1, "invalid UTF-8");            // overlong
-    ERR("a:\xED\xA0\x80\n", 1, "invalid UTF-8");        // surrogate
-    ERR("a:\xF4\x90\x80\x80\n", 1, "invalid UTF-8");    // above U+10FFFF
-    ERR("# comment \xC3\n", 1, "invalid UTF-8");
-    ERR("a:x\ry\n", 1, "control character");            // lone CR is not a line ending
-    CHECK(OK("a:\xF0\x9F\x98\x80\n")->get("a").as_string() == "\xF0\x9F\x98\x80");
-}
-
-static void test_streaming_and_files() {
-    std::istringstream in("a:1\nv<int>:[\n1\n2\n]\n");
+static void test_streams_and_files(const char* example) {
+    std::istringstream in("a:1\r\nv<int>:[\r\n1\r\n]\r\n");
     auto r = Parser::parse_stream(in);
-    CHECK(static_cast<bool>(r));
-    CHECK(r.object->get("v").as_array()->size() == 2);
+    CHECK(r && r.object->get("v").as_array()->size() == 1);
 
-    std::istringstream bad("a:1\nb\n");
+    std::istringstream bad("a:1\nb: 2\n");
     r = Parser::parse_stream(bad);
     CHECK(!r && r.line == 2);
 
-    r = Parser::parse_file("definitely/not/a/file.ljon");
-    CHECK(!r && r.line == 0 && r.error.find("Failed to open") != std::string::npos);
-}
+    r = Parser::parse_file("/nonexistent/dir/file.ljon");
+    CHECK(!r && !r.error.empty() && r.line == 0);
 
-static void roundtrip_at(int src_line, const std::string& text) {
-    auto first = ok_at(src_line, text);
-    std::string written;
-    try {
-        written = Writer::to_string(*first);
-    } catch (const std::exception& e) {
-        ++g_checks;
-        ++g_failures;
-        std::printf("FAIL line %d: writer threw: %s\n", src_line, e.what());
+    if (!example) return;
+    r = Parser::parse_file(example);
+    CHECK(r);
+    if (!r) {
+        std::printf("  %s\n", r.error.c_str());
         return;
     }
-    auto second = ok_at(src_line, written);
-    ++g_checks;
-    if (!(Value(first) == Value(second)) || Writer::to_string(*second) != written) {
-        ++g_failures;
-        std::printf("FAIL line %d: round trip differs:\n%s\n", src_line, written.c_str());
-    }
+    const Object& o = *r.object;
+    CHECK(o.get("title").as_string() == "LJON Example Configuration");
+    CHECK(o.get("maintainer").is_null() && o.contains("maintainer"));
+    CHECK(o.get("database").as_object()->get("options").as_object()->get("pool").as_int() == 16);
+    CHECK(o.get("servers").as_array()->at(1).as_object()->get("role").as_string() == "backup");
+    CHECK(o.get("books").as_array()->at(2).as_object()->get("author").is_null());
+    CHECK(o.get("orders").as_array()->at(0).as_object()->get("customer").as_object()->get("country").as_string() == "DK");
+    CHECK(o.get("orders").as_array()->at(0).as_object()->get("total").as_string() == "99.50");
+    CHECK(o.get("events").as_array()->size() == 5 && o.get("events").as_array()->at(4).as_array()->size() == 2);
+    CHECK(o.get("strings").as_object()->get("quoted key").as_int() == 1);
 }
-#define ROUNDTRIP(text) roundtrip_at(__LINE__, text)
+
+// Records events as text, one per line.
+struct Recorder : Handler {
+    std::string log;
+    static std::string text(const Value& v) {
+        if (v.is_object()) {
+            std::string out = "{";
+            for (const auto& [key, value] : *v.as_object()) out += key + "=" + text(value) + " ";
+            return out + "}";
+        }
+        if (v.is_null()) return "null";
+        if (v.is_bool()) return v.as_bool() ? "true" : "false";
+        if (v.is_int()) return "i" + std::to_string(v.as_int());
+        if (v.is_float()) return "f" + detail::format_double(v.as_float(), false);
+        return "'" + v.as_string() + "'";
+    }
+    void entry(const std::string& key, const Value& value) override { log += "entry " + key + " " + text(value) + "\n"; }
+    void begin_object(const std::string* key) override { log += "object " + (key ? *key : std::string("-")) + "\n"; }
+    void end_object() override { log += "end-object\n"; }
+    void begin_array(const std::string* key, const TypeDescriptor& type) override {
+        log += "array " + (key ? *key : std::string("-")) + " " +
+               (type.is_compound() ? "compound" + std::to_string(type.fields.size()) : type.type_name) + "\n";
+    }
+    void element(const Value& value) override { log += "element " + text(value) + "\n"; }
+    void end_array() override { log += "end-array\n"; }
+    void root_scalar(const Value& value) override { log += "root " + text(value) + "\n"; }
+};
+
+static void test_events() {
+    Recorder rec;
+    auto r = Parser::parse_events(std::string_view("# c\n"
+                                                   "a:1\n"
+                                                   "o:\n"
+                                                   "  b:x\n"
+                                                   ";\n"
+                                                   "rows<{id<int>,g<{n<string?>}>}>:[\n"
+                                                   "1,~\n"
+                                                   "]\n"
+                                                   "mix<any>:[\n"
+                                                   "2.5\n"
+                                                   ":\n"
+                                                   "k:~\n"
+                                                   ";\n"
+                                                   "<bool>:[\n"
+                                                   "true\n"
+                                                   "]\n"
+                                                   "]\n"),
+                                  rec);
+    CHECK(r && !r.object && r.value.is_null());   // no tree is built
+    CHECK_EQ(rec.log, "entry a i1\n"
+                      "object o\n"
+                      "entry b 'x'\n"
+                      "end-object\n"
+                      "array rows compound2\n"
+                      "element {id=i1 g={n=null } }\n"
+                      "end-array\n"
+                      "array mix any\n"
+                      "element f2.5\n"
+                      "object -\n"
+                      "entry k null\n"
+                      "end-object\n"
+                      "array - bool\n"
+                      "element true\n"
+                      "end-array\n"
+                      "end-array\n");
+
+    Recorder root_array;
+    CHECK(Parser::parse_events(std::string_view("<string>:[\nx\n]\n"), root_array));
+    CHECK_EQ(root_array.log, "array - string\nelement 'x'\nend-array\n");
+
+    Recorder root_scalar;
+    CHECK(Parser::parse_events(std::string_view("hello\n"), root_scalar));
+    CHECK_EQ(root_scalar.log, "root 'hello'\n");
+
+    // Events delivered before an error stand.
+    Recorder partial;
+    std::istringstream in("a:1\nb:2\nc: 3\nd:4\n");
+    r = Parser::parse_events(in, partial);
+    CHECK(!r && r.line == 3);
+    CHECK_EQ(partial.log, "entry a i1\nentry b i2\n");
+}
+
+// Copies a document from the reader's events to a StreamWriter: a streaming
+// transform that never holds the document.
+struct Copier : Handler {
+    StreamWriter& w;
+    explicit Copier(StreamWriter& writer) : w(writer) {}
+    void entry(const std::string& key, const Value& value) override { w.entry(key, value); }
+    void begin_object(const std::string* key) override { key ? w.begin_object(*key) : w.begin_object(); }
+    void end_object() override { w.end_object(); }
+    void begin_array(const std::string* key, const TypeDescriptor& type) override {
+        key ? w.begin_array(*key, type) : w.begin_array(type);
+    }
+    void element(const Value& value) override { w.element(value); }
+    void end_array() override { w.end_array(); }
+    void root_scalar(const Value& value) override { w.root_scalar(value); }
+};
+
+static std::string copy_through_events(const std::string& text, const WriteOptions& options = {}) {
+    std::ostringstream out;
+    StreamWriter writer(out, options);
+    Copier copier(writer);
+    auto r = Parser::parse_events(std::string_view(text), copier);
+    if (!r) throw std::runtime_error(r.error);
+    writer.finish();
+    return out.str();
+}
+
+static void test_stream_writer() {
+    std::ostringstream out;
+    StreamWriter w(out);
+    TypeDescriptor ranged = TypeDescriptor::predefined("int").with_alias("Port");
+    ranged.min = "1";
+    ranged.max = "65535";
+    w.define(ranged);
+    w.entry("title", Value("a: b"));
+    w.entry("n", Value(nullptr));
+    w.begin_object("db");
+    w.entry("host", Value("x"));
+    w.end_object();
+    w.begin_array("ports", ranged);
+    w.element(Value(80));
+    w.end_array();
+    const TypeDescriptor row = TypeDescriptor::compound(
+        {{"id", "int"}, {"name", TypeDescriptor::predefined("string", true)}}).with_alias("Row");
+    w.begin_array("rows", row);
+    Object r1;
+    r1.insert("id", Value(1));
+    r1.insert("name", Value("Smith, John"));
+    w.element(Value(std::make_shared<Object>(r1)));
+    Object r2;
+    r2.insert("id", Value(2));   // a missing field is written as null
+    w.element(Value(std::make_shared<Object>(r2)));
+    w.end_array();
+    w.begin_array("again", row);
+    w.end_array();
+    w.begin_array("mix", TypeDescriptor::predefined("any"));
+    w.element(Value("1"));
+    w.begin_object();
+    w.entry("k", Value(true));
+    w.end_object();
+    w.begin_array(TypeDescriptor::predefined("float"));
+    w.element(Value(2));
+    w.element(Value(2.5));
+    w.end_array();
+    w.end_array();
+    w.finish();
+    const std::string expected = "<Port:int(1..65535)>\n"
+                                 "title:a: b\n"
+                                 "n:~\n"
+                                 "db:\n"
+                                 "  host:x\n"
+                                 ";\n"
+                                 "ports<Port>:[\n"
+                                 "  80\n"
+                                 "]\n"
+                                 "rows<Row:{id<int>,name<string?>}>:[\n"
+                                 "  1,\"Smith, John\"\n"
+                                 "  2,~\n"
+                                 "]\n"
+                                 "again<Row>:[\n"
+                                 "]\n"
+                                 "mix<any>:[\n"
+                                 "  \"1\"\n"
+                                 "  :\n"
+                                 "    k:true\n"
+                                 "  ;\n"
+                                 "  <float>:[\n"
+                                 "    2\n"
+                                 "    2.5\n"
+                                 "  ]\n"
+                                 "]\n";
+    CHECK_EQ(out.str(), expected);
+    CHECK(Parser::parse_string(out.str()));
+
+    {   // root array with counted closers and another indent
+        std::ostringstream o;
+        WriteOptions options;
+        options.counts = true;
+        options.indent = 4;
+        StreamWriter s(o, options);
+        s.begin_array(TypeDescriptor::predefined("string"));
+        s.element(Value("]"));
+        s.element(Value("x"));
+        s.end_array();
+        s.finish();
+        CHECK_EQ(o.str(), "<string>:[\n    \"]\"\n    x\n]2\n");
+    }
+    {   // root scalar
+        std::ostringstream o;
+        StreamWriter s(o);
+        s.root_scalar(Value("a:b"));
+        s.finish();
+        CHECK_EQ(o.str(), "\"a:b\"\n");
+    }
+
+    // Misuse and values that do not fit the declared type are refused.
+    const TypeDescriptor ints = TypeDescriptor::predefined("int");
+    std::ostringstream o;
+    { StreamWriter s(o); CHECK_THROWS(s.element(Value(1))); }
+    { StreamWriter s(o); CHECK_THROWS(s.end_object()); }
+    { StreamWriter s(o); CHECK_THROWS(s.end_array()); }
+    { StreamWriter s(o); s.begin_object("a"); CHECK_THROWS(s.finish()); }
+    { StreamWriter s(o); s.begin_object("a"); CHECK_THROWS(s.end_array()); }
+    { StreamWriter s(o); s.entry("a", Value(1)); CHECK_THROWS(s.root_scalar(Value(1))); }
+    { StreamWriter s(o); s.entry("a", Value(1)); CHECK_THROWS(s.begin_array(ints)); }
+    { StreamWriter s(o); s.begin_array("v", ints); CHECK_THROWS(s.entry("a", Value(1))); }
+    { StreamWriter s(o); s.begin_array("v", ints); CHECK_THROWS(s.element(Value("x"))); }
+    { StreamWriter s(o); s.begin_array("v", ints); CHECK_THROWS(s.element(Value(1.5))); }
+    { StreamWriter s(o); s.begin_array("v", ints); CHECK_THROWS(s.element(Value(nullptr))); }
+    { StreamWriter s(o); s.begin_array("v", ints); CHECK_THROWS(s.begin_object()); }
+    { StreamWriter s(o); s.begin_array("v", ranged); CHECK_THROWS(s.element(Value(0))); }
+    { StreamWriter s(o); s.begin_array("v", TypeDescriptor::predefined("ISODATE")); CHECK_THROWS(s.element(Value("2023-02-29"))); }
+    { StreamWriter s(o); s.begin_array("v", TypeDescriptor::predefined("decimal")); CHECK_THROWS(s.element(Value("1e5"))); }
+    { StreamWriter s(o); CHECK_THROWS(s.begin_array("v", TypeDescriptor::predefined("integer"))); }
+    { StreamWriter s(o); s.begin_array("v", row); CHECK_THROWS(s.element(Value(1))); }
+    { StreamWriter s(o); s.begin_array("v", row); Object bad; bad.insert("name", Value("x")); CHECK_THROWS(s.element(Value(std::make_shared<Object>(bad)))); }
+    { StreamWriter s(o); CHECK_THROWS(s.entry("a", Value(std::numeric_limits<double>::infinity()))); }
+    { StreamWriter s(o); CHECK_THROWS(s.entry("a", Value(std::numeric_limits<double>::quiet_NaN()))); }
+    { StreamWriter s(o); CHECK_THROWS(s.entry("a", Value(std::string("bad \xFF utf8")))); }
+    { StreamWriter s(o); CHECK_THROWS(s.entry("a", Value(std::make_shared<Object>()))); }
+}
 
 static void test_writer() {
+    // Declared array types are kept; arrays without one get an inferred type.
     Object root;
-    root.insert("name", Value("My App"));
-    root.insert("count", Value(3));
-    root.insert("ratio", Value(0.1));
-    root.insert("whole", Value(2.0));
-    root.insert("big", Value(1e22));
-    root.insert("on", Value(true));
-    root.insert("gone", Value());
-    root.insert("looks_int", Value("42"));
-    root.insert("looks_bool", Value("true"));
-    root.insert("looks_float", Value("1.5"));
-    root.insert("zip", Value("01234"));
-    root.insert("empty", Value(""));
-    root.insert("reserved", Value("a:b"));
-    root.insert("spaced", Value(" x "));
-    root.insert("multi", Value("l1\nl2\t\"q\"\\ \x01"));
-    auto child = std::make_shared<Object>();
-    child->insert("k", Value("v"));
-    root.insert("child", Value(child));
-    root.insert("hollow", Value(std::make_shared<Object>()));
+    auto typed = std::make_shared<Array>(TypeDescriptor::predefined("float", true).with_alias("F"));
+    typed->push_back(Value(1));
+    typed->push_back(Value(nullptr));
+    root.insert("t", Value(typed));
+    auto plain = std::make_shared<Array>();
+    plain->push_back(Value(1.0));
+    plain->push_back(Value(2));
+    root.insert("p", Value(plain));
+    root.insert("f", Value(3.0));
+    CHECK_EQ(Writer::to_string(root), "t<F:float?>:[\n  1\n  ~\n]\np<float>:[\n  1\n  2\n]\nf:3.0\n");
 
-    const std::string text = Writer::to_string(root);
-    const std::string expected =
-        "name:My App\n"
-        "count:3\n"
-        "ratio:0.1\n"
-        "whole:2.0\n"
-        "big:1e+22\n"
-        "on:true\n"
-        "looks_int:\"42\"\n"
-        "looks_bool:\"true\"\n"
-        "looks_float:\"1.5\"\n"
-        "zip:01234\n"
-        "empty:\"\"\n"
-        "reserved:\"a:b\"\n"
-        "spaced:\" x \"\n"
-        "multi:\"l1\\nl2\\t\"\"q\"\"\\\\ \\u0001\"\n"
-        "child:\n"
-        "  k:v\n"
-        ";\n"
-        "hollow:\n"
-        ";\n";
-    CHECK(text == expected);
-    if (text != expected) std::printf("got:\n%s\n", text.c_str());
+    WriteOptions options;
+    options.indent = 0;
+    options.counts = true;
+    CHECK_EQ(Writer::to_string(root, options), "t<F:float?>:[\n1\n~\n]2\np<float>:[\n1\n2\n]2\nf:3.0\n");
 
-    auto back = OK(text);
-    root.erase("gone");   // absence is null
-    CHECK(Value(back) == Value(std::make_shared<Object>(root)));
-    CHECK(back->get("multi").as_string() == "l1\nl2\t\"q\"\\ \x01");
-    CHECK(back->get("whole").is_float());
+    std::ostringstream out;
+    Writer::write(out, Value(std::make_shared<Object>(root)));
+    CHECK_EQ(out.str(), Writer::to_string(root));
 
-    // Arrays: declared types, aliases written once then referenced, inference.
-    Object arrays;
-    auto type = TypeDescriptor::compound({{"id", "int"}, {"name", "string"}}).with_alias("User");
-    auto users = std::make_shared<Array>(type);
-    auto u1 = std::make_shared<Object>();
-    u1->insert("id", Value(1));
-    u1->insert("name", Value("Smith, John"));
-    users->push_back(Value(u1));
-    auto u2 = std::make_shared<Object>();
-    u2->insert("id", Value(2));   // name absent -> null field
-    users->push_back(Value(u2));
-    arrays.insert("users", Value(users));
-    arrays.insert("more", Value(std::make_shared<Array>(type)));
-    auto untyped = std::make_shared<Array>();
-    untyped->push_back(Value(1));
-    untyped->push_back(Value(2.5));
-    arrays.insert("mixed_numbers", Value(untyped));
-    auto rows = std::make_shared<Array>();
-    auto r1 = std::make_shared<Object>();
-    r1->insert("a", Value("x"));
-    auto r2 = std::make_shared<Object>();
-    r2->insert("a", Value("]"));
-    r2->insert("b", Value(true));
-    rows->push_back(Value(r1));
-    rows->push_back(Value(r2));
-    arrays.insert("rows", Value(rows));
-    arrays.insert("nothing", Value(std::make_shared<Array>()));
-
-    WriteOptions flat;
-    flat.indent = 0;
-    const std::string atext = Writer::to_string(arrays, flat);
-    const std::string aexpected =
-        "users<User:{id<int>,name<string>}>:[\n"
-        "1,\"Smith, John\"\n"
-        "2,\n"
-        "]\n"
-        "more<User>:[\n"
-        "]\n"
-        "mixed_numbers<float>:[\n"
-        "1\n"
-        "2.5\n"
-        "]\n"
-        "rows<{a<string>,b<bool>}>:[\n"
-        "x,\n"
-        "\"]\",true\n"
-        "]\n"
-        "nothing<string>:[\n"
-        "]\n";
-    CHECK(atext == aexpected);
-    if (atext != aexpected) std::printf("got:\n%s\n", atext.c_str());
-    auto aback = OK(atext);
-    CHECK(aback->get("users").as_array()->at(1).as_object()->get("name").is_null());
-    CHECK(aback->get("mixed_numbers").as_array()->at(0).is_float());
-
-    // Data LJON cannot represent is refused, not written wrongly.
-    auto throws = [](const Object& o) {
-        try {
-            Writer::to_string(o);
-        } catch (const std::runtime_error&) {
-            return true;
-        }
-        return false;
-    };
-    Object bad;
-    bad.insert("not a key", Value(1));
-    CHECK(throws(bad));
-    bad = Object();
-    bad.insert("f", Value(std::numeric_limits<double>::infinity()));
-    CHECK(throws(bad));
-    bad = Object();
-    bad.insert("f", Value(std::numeric_limits<double>::quiet_NaN()));
-    CHECK(throws(bad));
-    bad = Object();
-    bad.insert("s", Value("\xFF"));
-    CHECK(throws(bad));
-    bad = Object();
-    auto with_null = std::make_shared<Array>(TypeDescriptor::predefined("int"));
-    with_null->push_back(Value());
-    bad.insert("a", Value(with_null));
-    CHECK(throws(bad));
-    bad = Object();
+    // A declared type the elements do not fit is an error, not silently changed.
     auto wrong = std::make_shared<Array>(TypeDescriptor::predefined("int"));
     wrong->push_back(Value("x"));
-    bad.insert("a", Value(wrong));
-    CHECK(throws(bad));
-    bad = Object();
-    auto mixed = std::make_shared<Array>();
-    mixed->push_back(Value(1));
-    mixed->push_back(Value("x"));
-    bad.insert("a", Value(mixed));
-    CHECK(throws(bad));
-    bad = Object();
-    auto nested = std::make_shared<Array>();
-    nested->push_back(Value(std::make_shared<Array>()));
-    bad.insert("a", Value(nested));
-    CHECK(throws(bad));
-    bad = Object();
-    auto extra = std::make_shared<Array>(TypeDescriptor::compound({{"id", "int"}}));
-    auto row = std::make_shared<Object>();
-    row->insert("other", Value(1));
-    extra->push_back(Value(row));
-    bad.insert("a", Value(extra));
-    CHECK(throws(bad));
-    bad = Object();
-    auto cyc = std::make_shared<Object>();
-    cyc->insert("self", Value(cyc));
-    bad.insert("c", Value(cyc));
-    CHECK(throws(bad));
-    cyc->erase("self");   // break the cycle so it is freed
+    CHECK_THROWS(Writer::to_string(Value(wrong)));
+
+    // Duplicate keys are written as they are held.
+    Object dup;
+    dup.append("k", Value(1));
+    dup.append("k", Value(2));
+    CHECK_EQ(Writer::to_string(dup), "k:1\nk:2\n");
+
+    // An inferred float keeps its kind through a round trip.
+    Value back = OK(Writer::to_string(root));
+    CHECK(back.as_object()->get("f").is_float());
+    CHECK(back.as_object()->get("p").as_array()->at(1).is_float());
 }
 
-static void test_roundtrips() {
-    ROUNDTRIP("");
-    ROUNDTRIP("a:1\nb:x y\nc:\"\"\nd:\" \"\ne:1.5\nf:true\ng:\"1\"\nh:1e300\ni:-0.000001\n");
-    ROUNDTRIP("a:\n b:\n  c:\n  ;\n ;\n;\nk:1\nk:2\n");
-    ROUNDTRIP("v<int>:[\n]\nw<ISODATE>:[\n2024-01-15\n\"10:00:00\"\n]\n");
-    ROUNDTRIP("b<B:{id<int>,t<string>,ok<bool>,x<float>}>:[\n1,\"a,b\",true,1.5\n,,,\n2,\"\",false,3\n]\nc<B>:[\n]\n");
-    ROUNDTRIP("a<T:int>:[\n1\n]\nb<T:string>:[\nx\n]\nc<T>:[\ny\n]\n");
-    ROUNDTRIP("s:\"tab\\there \\u0007 \\\\ \"\"q\"\" \\n\"\n");
-}
+static void test_format() {
+    CHECK_EQ(format("# top\n"
+                    "\n"
+                    "   a :  1   \n"
+                    "\"k\" :\tx y\n"
+                    "o :\n"
+                    "b: \" kept \"  \n"
+                    "      # inner\n"
+                    "\t;\n"
+                    "rows < { id < int > , name < string ? > } > : [\n"
+                    " 1 , \"a , b\"\t\n"
+                    "2,  x y \n"
+                    "    ] 2\n"
+                    "mix<any>:[\n"
+                    ":\n"
+                    "k:1\n"
+                    ";\n"
+                    "< int > : [\n"
+                    "1 \n"
+                    "]\n"
+                    "]\r\n"
+                    "< P : int >\n"),
+             "# top\n"
+             "\n"
+             "a:1\n"
+             "\"k\":x y\n"
+             "o:\n"
+             "  b:\" kept \"\n"
+             "  # inner\n"
+             ";\n"
+             "rows<{id<int>,name<string?>}>:[\n"
+             "  1,\"a , b\"\n"
+             "  2,x y\n"
+             "]2\n"
+             "mix<any>:[\n"
+             "  :\n"
+             "    k:1\n"
+             "  ;\n"
+             "  <int>:[\n"
+             "    1\n"
+             "  ]\n"
+             "]\n"
+             "<P:int>\n");
+    CHECK_EQ(format("a:\nb:1\n;\n", 4), "a:\n    b:1\n;\n");
+    CHECK_EQ(format(""), "");
+    CHECK_EQ(format("  42  "), "42\n");
+    CHECK_EQ(format("<int>:[\n 1\n]"), "<int>:[\n  1\n]\n");
 
-// Deterministic pseudo-random mutations: the parser must never crash, and
-// whatever it accepts must survive a write/re-read unchanged.
-static void test_mutations(const std::string& seed_text) {
-    uint64_t state = 0x9E3779B97F4A7C15ull;
-    auto next = [&]() {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        return state;
-    };
-    const std::string alphabet = ":;[]<>#,\"\\{}\n\r\t -.0123456789abtruefalsintgISODATE\xC3\xA9\xFF";
-    int accepted = 0;
-    for (int iter = 0; iter < 20000; iter++) {
-        std::string text = seed_text;
-        int edits = 1 + static_cast<int>(next() % 4);
-        for (int e = 0; e < edits && !text.empty(); e++) {
-            size_t pos = static_cast<size_t>(next() % text.size());
-            switch (next() % 3) {
-                case 0: text[pos] = alphabet[static_cast<size_t>(next() % alphabet.size())]; break;
-                case 1: text.erase(pos, 1 + static_cast<size_t>(next() % 3)); break;
-                default: text.insert(pos, 1, alphabet[static_cast<size_t>(next() % alphabet.size())]); break;
-            }
-        }
-        auto r = Parser::parse_string(text);
-        if (!r) {
-            CHECK(!r.error.empty());
-            continue;
-        }
-        ++accepted;
-        std::string written = Writer::to_string(*r.object);
-        auto again = Parser::parse_string(written);
-        CHECK(static_cast<bool>(again));
-        if (again) CHECK(Value(r.object) == Value(again.object));
+    // What cannot be made valid is reported with its line.
+    try {
+        ++g_checks;
+        (void)format("a:1\nv<int>:[\nx\n]\n");
+        ++g_failures;
+        std::printf("FAIL %s:%d: format accepted an invalid document\n", __FILE__, __LINE__);
+    } catch (const ParseError& e) {
+        CHECK(e.line == 3);
     }
-    CHECK(accepted > 0);
+    CHECK_THROWS(format("a:\n"));
+    CHECK_THROWS(format("a:1\n;\n"));
 }
 
-static void test_example_file(const std::string& path) {
-    auto r = Parser::parse_file(path);
-    CHECK(static_cast<bool>(r));
+// Deterministic generator for the mutation test.
+static uint32_t g_seed = 0x1234567u;
+static uint32_t next_random() {
+    g_seed ^= g_seed << 13;
+    g_seed ^= g_seed >> 17;
+    g_seed ^= g_seed << 5;
+    return g_seed;
+}
+
+// Whatever the input, the reader either rejects it or yields a document that
+// the writer, the event copy and the formatter all agree on.
+static void check_consistent(const std::string& text) {
+    auto r = Parser::parse_string(text);
     if (!r) {
-        std::printf("example: %s\n", r.error.c_str());
+        // format() may repair whitespace the reader rejects; it must not crash.
+        try {
+            (void)format(text);
+        } catch (const ParseError&) {
+        }
         return;
     }
-    auto o = r.object;
-    CHECK(o->get("title").as_string() == "LJON Example Configuration");
-    CHECK(o->get("database").as_object()->get("port").as_int() == 5432);
-    CHECK(o->get("monitoring").as_object()->get("alerts").as_object()->get("email").as_string() ==
-          "admin@example.com");
-    auto servers = o->get("servers").as_array();
-    CHECK(servers->size() == 3);
-    CHECK(servers->at(0).as_object()->get("ip").as_string() == "192.168.1.10");
-    CHECK(servers->at(0).as_object()->get("port").as_int() == 5432);
-    CHECK(servers->at(2).as_object()->get("role").as_string() == "readonly");
-    CHECK(o->get("moreservers").as_array()->get_type()->alias == "Server");
-    CHECK(o->get("strings").as_object()->get("escaped_quote").as_string() == "He said \"hello\"");
+    const std::string written = Writer::to_string(r.value);
+    auto again = Parser::parse_string(written);
+    CHECK(again && again.value == r.value);
+    CHECK_EQ(Writer::to_string(again.value), written);
+    CHECK_EQ(copy_through_events(text), written);
+    try {
+        const std::string formatted = format(text);
+        auto f = Parser::parse_string(formatted);
+        CHECK(f && f.value == r.value);
+        CHECK_EQ(format(formatted), formatted);
+    } catch (const ParseError& e) {
+        ++g_checks;
+        ++g_failures;
+        std::printf("FAIL format rejected a valid document: line %zu: %s\n", e.line, e.what());
+    }
+}
 
-    std::ifstream in(path, std::ios::binary);
-    std::stringstream buffer;
+static void test_roundtrips_and_mutations(const char* example) {
+    const char* documents[] = {
+        "",
+        "42\n",
+        "\"a:b\"\n",
+        "<any>:[\n~\n:\n;\n<any>:[\n]\n]\n",
+        "a:1\nb:\n  c<{x,y<float?>}>:[\n  1,~\n  \"2\",2.5\n  ]2\n;\n",
+        "<T:{a<int(0..9)>,b<string(x|y)>}>\nv<T>:[\n1,x\n]\nw<T>:[\n]\n",
+        "d<ISODATE>:[\n2024-02-29\n]\nm<decimal>:[\n1.50\n]\n\"k k\":\"1\"\n",
+    };
+    for (const char* doc : documents) check_consistent(doc);
+
+    if (!example) return;
+    std::ifstream in(example, std::ios::binary);
+    std::ostringstream buffer;
     buffer << in.rdbuf();
-    ROUNDTRIP(buffer.str());
-    test_mutations(buffer.str());
+    const std::string seed_text = buffer.str();
+    CHECK(!seed_text.empty());
+    check_consistent(seed_text);
+
+    const std::string alphabet = ":;[]<>{},\"\\#~?|().\n\r\t 0159-+eTZax";
+    for (int round = 0; round < 4000; round++) {
+        std::string text = seed_text;
+        const uint32_t edits = 1 + next_random() % 3;
+        for (uint32_t e = 0; e < edits && !text.empty(); e++) {
+            const size_t pos = next_random() % text.size();
+            const char c = alphabet[next_random() % alphabet.size()];
+            switch (next_random() % 4) {
+                case 0: text[pos] = c; break;
+                case 1: text.insert(pos, 1, c); break;
+                case 2: text.erase(pos, 1 + next_random() % 3); break;
+                default: {   // duplicate or drop a whole line
+                    const size_t nl = text.rfind('\n', pos);
+                    const size_t start = nl == std::string::npos ? 0 : nl + 1;
+                    size_t end = text.find('\n', pos);
+                    end = end == std::string::npos ? text.size() : end + 1;
+                    if (end <= start) break;
+                    if (next_random() % 2) text.insert(start, text.substr(start, end - start));
+                    else text.erase(start, end - start);
+                }
+            }
+        }
+        check_consistent(text);
+    }
 }
 
 int main(int argc, char** argv) {
+    const char* example = argc > 1 ? argv[1] : nullptr;
     using Test = void (*)();
     const std::pair<const char*, Test> tests[] = {
-        {"test_object_entries", test_object_entries},
-        {"test_inference", test_inference},
-        {"test_quoting", test_quoting},
-        {"test_reserved_and_whitespace", test_reserved_and_whitespace},
-        {"test_keys", test_keys},
-        {"test_duplicate_keys_and_order", test_duplicate_keys_and_order},
-        {"test_blocks_and_indentation", test_blocks_and_indentation},
-        {"test_comments", test_comments},
-        {"test_basic_arrays", test_basic_arrays},
-        {"test_compound_arrays", test_compound_arrays},
-        {"test_aliases", test_aliases},
-        {"test_encoding", test_encoding},
-        {"test_streaming_and_files", test_streaming_and_files},
+        {"test_values", test_values},
+        {"test_objects", test_objects},
+        {"test_roots_and_results", test_roots_and_results},
+        {"test_types_are_exposed", test_types_are_exposed},
+        {"test_limits_and_encoding", test_limits_and_encoding},
+        {"test_events", test_events},
+        {"test_stream_writer", test_stream_writer},
         {"test_writer", test_writer},
-        {"test_roundtrips", test_roundtrips},
+        {"test_format", test_format},
     };
     for (const auto& [name, test] : tests) {
         try {
@@ -648,16 +663,14 @@ int main(int argc, char** argv) {
             std::printf("FAIL %s threw: %s\n", name, e.what());
         }
     }
-    if (argc > 1) {
-        try {
-            test_example_file(argv[1]);
-        } catch (const std::exception& e) {
-            ++g_failures;
-            std::printf("FAIL test_example_file threw: %s\n", e.what());
-        }
-    } else {
-        std::printf("note: no example file given, skipping the example and mutation tests\n");
+    try {
+        test_streams_and_files(example);
+        test_roundtrips_and_mutations(example);
+    } catch (const std::exception& e) {
+        ++g_failures;
+        std::printf("FAIL example tests threw: %s\n", e.what());
     }
+    if (!example) std::printf("note: no example file given, skipping the example and mutation tests\n");
 
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

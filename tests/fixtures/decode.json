@@ -1,0 +1,861 @@
+{
+  "version": "0.3",
+  "category": "decode",
+  "tests": [
+    {
+      "name": "empty document",
+      "input": "",
+      "expected": {}
+    },
+    {
+      "name": "comments and blank lines only",
+      "input": "# a\n\n   # b\n",
+      "expected": {}
+    },
+    {
+      "name": "entry values are typed by their text",
+      "input": "i:42\nn:-7\nf:1.5\ne:1e3\nt:true\nb:false\nz:~\ns:hello world\nzip:01234\nplus:+5\ndot:.5\nq:\"42\"\nqt:\"true\"\nqn:\"~\"\n",
+      "expected": {
+        "i": 42,
+        "n": -7,
+        "f": 1.5,
+        "e": 1000.0,
+        "t": true,
+        "b": false,
+        "z": null,
+        "s": "hello world",
+        "zip": "01234",
+        "plus": "+5",
+        "dot": ".5",
+        "q": "42",
+        "qt": "true",
+        "qn": "~"
+      }
+    },
+    {
+      "name": "bare values may hold punctuation",
+      "input": "url:https://example.com/a?b=c#d\ntime:10:30:00\nexpr:a<b>c;d[0]\nhash:#tag\npath:C:\\dir\n",
+      "expected": {
+        "url": "https://example.com/a?b=c#d",
+        "time": "10:30:00",
+        "expr": "a<b>c;d[0]",
+        "hash": "#tag",
+        "path": "C:\\dir"
+      }
+    },
+    {
+      "name": "quoted values and escapes",
+      "input": "a:\"x \"\"y\"\" z\"\nb:\"l1\\nl2\\t\\\\ \\u0041\\u00e9\\r\"\nc:\"\"\nd:\" pad \"\ne:5\" disk\n",
+      "expected": {
+        "a": "x \"y\" z",
+        "b": "l1\nl2\t\\ Aé\r",
+        "c": "",
+        "d": " pad ",
+        "e": "5\" disk"
+      }
+    },
+    {
+      "name": "nested objects; indentation is cosmetic",
+      "input": "db:\nhost:x\n      opts:\n\tdeep:1\n   ;\n;\nempty:\n;\nafter:1\n",
+      "expected": {
+        "db": {
+          "host": "x",
+          "opts": {
+            "deep": 1
+          }
+        },
+        "empty": {},
+        "after": 1
+      }
+    },
+    {
+      "name": "CRLF line endings and no final newline",
+      "input": "a:x\r\nb:\r\n  c:2\r\n;\r\nd:3",
+      "expected": {
+        "a": "x",
+        "b": {
+          "c": 2
+        },
+        "d": 3
+      }
+    },
+    {
+      "name": "quoted keys",
+      "input": "\"my key\":1\n\"\":2\n\"a:b\":3\n\"q\"\"q\":4\n",
+      "expected": {
+        "my key": 1,
+        "": 2,
+        "a:b": 3,
+        "q\"q": 4
+      }
+    },
+    {
+      "name": "duplicate keys: the last value, at the first position",
+      "input": "k:1\nj:0\nk:2\n",
+      "expected": {
+        "k": 2,
+        "j": 0
+      }
+    },
+    {
+      "name": "scalar arrays",
+      "input": "i<int>:[\n1\n-2\n]\nf<float>:[\n1\n2.5\n1e3\n]\nb<bool>:[\ntrue\nfalse\n]\nnone<int>:[\n]\n",
+      "expected": {
+        "i": [
+          1,
+          -2
+        ],
+        "f": [
+          1.0,
+          2.5,
+          1000.0
+        ],
+        "b": [
+          true,
+          false
+        ],
+        "none": []
+      }
+    },
+    {
+      "name": "string arrays keep text",
+      "input": "s<string>:[\n123\ntrue\n01234\nhello world\n\"\"\n\"~\"\n<b>\n:\n]x\n]\n",
+      "expected": {
+        "s": [
+          "123",
+          "true",
+          "01234",
+          "hello world",
+          "",
+          "~",
+          "<b>",
+          ":",
+          "]x"
+        ]
+      }
+    },
+    {
+      "name": "nullable scalar arrays",
+      "input": "i<int?>:[\n1\n~\n]\ns<string?>:[\n~\nx\n]\n",
+      "expected": {
+        "i": [
+          1,
+          null
+        ],
+        "s": [
+          null,
+          "x"
+        ]
+      }
+    },
+    {
+      "name": "rows of a compound array",
+      "input": "b<{id<int>,title<string>,note<string?>}>:[\n1,Dune,Frank Herbert\n2,\"Smith, John\",\"said \"\"hi\"\", left\"\n3,\"\",~\n]\n",
+      "expected": {
+        "b": [
+          {
+            "id": 1,
+            "title": "Dune",
+            "note": "Frank Herbert"
+          },
+          {
+            "id": 2,
+            "title": "Smith, John",
+            "note": "said \"hi\", left"
+          },
+          {
+            "id": 3,
+            "title": "",
+            "note": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "untyped fields are typed by their text",
+      "input": "v<{id,name,x}>:[\n1,Ada,~\n2.5,\"3\",true\n]\n",
+      "expected": {
+        "v": [
+          {
+            "id": 1,
+            "name": "Ada",
+            "x": null
+          },
+          {
+            "id": 2.5,
+            "name": "3",
+            "x": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "nested field groups",
+      "input": "o<{id<int>,customer<{name<string>,geo<{cc<string>,zip}>}>,total<float>}>:[\n1,Ada,DK,1000,99\n]\n",
+      "expected": {
+        "o": [
+          {
+            "id": 1,
+            "customer": {
+              "name": "Ada",
+              "geo": {
+                "cc": "DK",
+                "zip": 1000
+              }
+            },
+            "total": 99.0
+          }
+        ]
+      }
+    },
+    {
+      "name": "quoted field names",
+      "input": "v<{\"first name\"<string>,\"a,b\"}>:[\nAda,1\n]\n",
+      "expected": {
+        "v": [
+          {
+            "first name": "Ada",
+            "a,b": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "any arrays hold scalars, objects and arrays",
+      "input": "e<any>:[\nstartup\n1\n~\n\"<b>\"\n:\n  type:deploy\n  tags<string>:[\n  web\n  ]\n;\n:\n;\n<int>:[\n1\n2\n]\n<any>:[\n<any>:[\n]\n]\n]\n",
+      "expected": {
+        "e": [
+          "startup",
+          1,
+          null,
+          "<b>",
+          {
+            "type": "deploy",
+            "tags": [
+              "web"
+            ]
+          },
+          {},
+          [
+            1,
+            2
+          ],
+          [
+            []
+          ]
+        ]
+      }
+    },
+    {
+      "name": "counted closers",
+      "input": "a<int>:[\n1\n2\n]2\nb<any>:[\n:\nk:1\n;\n<int>:[\n1\n]1\n]2\nc<string>:[\n]0\n",
+      "expected": {
+        "a": [
+          1,
+          2
+        ],
+        "b": [
+          {
+            "k": 1
+          },
+          [
+            1
+          ]
+        ],
+        "c": []
+      }
+    },
+    {
+      "name": "aliases",
+      "input": "books<Book:{id<int>,title<string>}>:[\n1,Dune\n]\nmore<Book>:[\n2,Foundation\n]\nports<Port:int>:[\n80\n]\nmore_ports<Port>:[\n443\n]\nnested:\n  inner<Book>:[\n  3,Neuromancer\n  ]\n;\n",
+      "expected": {
+        "books": [
+          {
+            "id": 1,
+            "title": "Dune"
+          }
+        ],
+        "more": [
+          {
+            "id": 2,
+            "title": "Foundation"
+          }
+        ],
+        "ports": [
+          80
+        ],
+        "more_ports": [
+          443
+        ],
+        "nested": {
+          "inner": [
+            {
+              "id": 3,
+              "title": "Neuromancer"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "alias redefinition applies from that line on",
+      "input": "a<T:int>:[\n1\n]\nb<T:string>:[\nx\n]\nc<T>:[\ny\n]\n",
+      "expected": {
+        "a": [
+          1
+        ],
+        "b": [
+          "x"
+        ],
+        "c": [
+          "y"
+        ]
+      }
+    },
+    {
+      "name": "type definitions and aliases as field types",
+      "input": "<Port:int(1..65535)>\n<Server:{host<string>,port<Port>,role<string(primary|backup)>}>\nservers<Server>:[\ndb1,5432,primary\n]\n",
+      "expected": {
+        "servers": [
+          {
+            "host": "db1",
+            "port": 5432,
+            "role": "primary"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ranges, enums and decimals",
+      "input": "p<int(0..10)>:[\n0\n10\n]\nq<float(..1.5)>:[\n-3\n1.5\n]\nr<int(5..)?>:[\n5\n~\n]\nc<string(red|green|dark-blue)>:[\ngreen\ndark-blue\n]\nm<decimal(0..100)>:[\n10.50\n0\n100.000\n]\nbig<decimal>:[\n123456789012345678901234567890.123456789\n]\n",
+      "expected": {
+        "p": [
+          0,
+          10
+        ],
+        "q": [
+          -3.0,
+          1.5
+        ],
+        "r": [
+          5,
+          null
+        ],
+        "c": [
+          "green",
+          "dark-blue"
+        ],
+        "m": [
+          "10.50",
+          "0",
+          "100.000"
+        ],
+        "big": [
+          "123456789012345678901234567890.123456789"
+        ]
+      }
+    },
+    {
+      "name": "dates and date-times",
+      "input": "d<ISODATE>:[\n2024-02-29\n2024-01-15T10:00\n2024-01-15T10:00:00Z\n\"2024-01-15T10:00:00.123+02:00\"\n2023-12-31T23:59:60-05:30\n]\n",
+      "expected": {
+        "d": [
+          "2024-02-29",
+          "2024-01-15T10:00",
+          "2024-01-15T10:00:00Z",
+          "2024-01-15T10:00:00.123+02:00",
+          "2023-12-31T23:59:60-05:30"
+        ]
+      }
+    },
+    {
+      "name": "root array",
+      "input": "<int>:[\n1\n2\n]\n",
+      "expected": [
+        1,
+        2
+      ]
+    },
+    {
+      "name": "root array after type definitions",
+      "input": "# types\n<P:{x<int>,y<int>}>\n<P>:[\n1,2\n]\n# done\n",
+      "expected": [
+        {
+          "x": 1,
+          "y": 2
+        }
+      ]
+    },
+    {
+      "name": "root any array",
+      "input": "<any>:[\n:\na:1\n;\nx\n]\n",
+      "expected": [
+        {
+          "a": 1
+        },
+        "x"
+      ]
+    },
+    {
+      "name": "root scalars: string",
+      "input": "hello world\n",
+      "expected": "hello world"
+    },
+    {
+      "name": "root scalars: int",
+      "input": "42\n",
+      "expected": 42
+    },
+    {
+      "name": "root scalars: null",
+      "input": "~\n",
+      "expected": null
+    },
+    {
+      "name": "root scalars: quoted",
+      "input": "\"a:b\"\n",
+      "expected": "a:b"
+    },
+    {
+      "name": "root scalars: float after a comment",
+      "input": "# c\n1.5",
+      "expected": 1.5
+    },
+    {
+      "name": "comments inside arrays; quoted look-alikes",
+      "input": "v<string>:[\n# a comment\nx\n\"#y\"\n\"]\"\n\"]3\"\n]\nr<{a,b}>:[\n   # another\n\"#1\",2\n]\n",
+      "expected": {
+        "v": [
+          "x",
+          "#y",
+          "]",
+          "]3"
+        ],
+        "r": [
+          {
+            "a": "#1",
+            "b": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "unicode text",
+      "input": "name:café 世界 😀\n\"clé\":1\n",
+      "expected": {
+        "name": "café 世界 😀",
+        "clé": 1
+      }
+    },
+    {
+      "name": "64-bit integer bounds",
+      "input": "max:9223372036854775807\nmin:-9223372036854775808\n",
+      "expected": {
+        "max": 9223372036854775807,
+        "min": -9223372036854775808
+      }
+    },
+    {
+      "name": "commas are ordinary outside rows",
+      "input": "a:x,y\nv<string>:[\na,b\n]\n",
+      "expected": {
+        "a": "x,y",
+        "v": [
+          "a,b"
+        ]
+      }
+    },
+    {
+      "name": "null entries",
+      "input": "a:~\nb:\n  c:~\n;\n",
+      "expected": {
+        "a": null,
+        "b": {
+          "c": null
+        }
+      }
+    },
+    {
+      "name": "space after the colon",
+      "input": "a: 1\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "trailing whitespace",
+      "input": "a:1 \n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "space before the colon",
+      "input": "a :1\nb:2\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "line without a colon inside an object",
+      "input": "a:1\nb\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "stray object closer",
+      "input": "a:1\n;\nb:2\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "stray array closer",
+      "input": "a:1\n]\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "unclosed object",
+      "input": "db:\n  host:x\n",
+      "error": true
+    },
+    {
+      "name": "unclosed array",
+      "input": "v<int>:[\n1\n",
+      "error": true
+    },
+    {
+      "name": "array without a type",
+      "input": "v:[\n1\n]\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "entry with a type declaration",
+      "input": "a<int>:5\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "object with a type declaration",
+      "input": "a<int>:\n;\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "wrong scalar for int",
+      "input": "v<int>:[\n1\nx\n]\n",
+      "error": true,
+      "line": 3
+    },
+    {
+      "name": "float text in an int array",
+      "input": "v<int>:[\n1.5\n]\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "leading zero is not an int",
+      "input": "v<int>:[\n01\n]\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "quoted value in an int array",
+      "input": "v<int>:[\n\"1\"\n]\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "null in a non-nullable array",
+      "input": "v<int>:[\n~\n]\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "null in a non-nullable field",
+      "input": "v<{a<int>,b<string>}>:[\n1,~\n]\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "not a bool",
+      "input": "v<bool>:[\nyes\n]\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "not a decimal",
+      "input": "v<decimal>:[\n1e5\n]\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "integer beyond 64 bits",
+      "input": "a:1\nn:9223372036854775808\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "float out of range",
+      "input": "f:1e999\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "too few cells",
+      "input": "s<{a,b,c}>:[\n1,2\n3,4,5\n]\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "too many cells",
+      "input": "s<{a,b}>:[\n1,2\n1,2,3\n]\n",
+      "error": true,
+      "line": 3
+    },
+    {
+      "name": "empty cell",
+      "input": "s<{a,b}>:[\n1,\n]\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "space around a comma",
+      "input": "s<{a<string>,b<int>}>:[\nx , 2\n]\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "text after a quoted cell",
+      "input": "s<{a,b}>:[\n\"x\"y,2\n]\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "closer count mismatch",
+      "input": "v<int>:[\n1\n]2\n",
+      "error": true,
+      "line": 3
+    },
+    {
+      "name": "closer count with a leading zero",
+      "input": "v<int>:[\n1\n]01\n",
+      "error": true,
+      "line": 3
+    },
+    {
+      "name": "nested array in a scalar array",
+      "input": "v<int>:[\n<int>:[\n]\n]\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "unknown type",
+      "input": "a<integer>:[\n]\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "undefined alias",
+      "input": "a<Book>:[\n]\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "alias named like a type",
+      "input": "a<int:{x}>:[\n]\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "alias of an alias",
+      "input": "a<A:int>:[\n]\nb<B:A>:[\n]\n",
+      "error": true,
+      "line": 3
+    },
+    {
+      "name": "any takes no question mark",
+      "input": "a<any?>:[\n]\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "bool takes no constraint",
+      "input": "a<bool(0..1)>:[\n]\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "range with min above max",
+      "input": "a<int(5..1)>:[\n]\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "range without bounds",
+      "input": "a<int(..)>:[\n]\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "empty enum member",
+      "input": "a<string(a||b)>:[\n]\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "duplicate field",
+      "input": "s<{a,a}>:[\n]\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "empty compound type",
+      "input": "s<{}>:[\n]\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "unterminated type",
+      "input": "a<int\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "type definition without an alias",
+      "input": "<int>\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "below the range",
+      "input": "p<int(1..10)>:[\n5\n0\n]\n",
+      "error": true,
+      "line": 3
+    },
+    {
+      "name": "above the decimal range",
+      "input": "p<decimal(..100)>:[\n100.01\n]\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "not an enum member",
+      "input": "c<string(red|green)>:[\nblue\n]\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "date that does not exist",
+      "input": "d<ISODATE>:[\n2023-02-29\n]\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "month out of range",
+      "input": "d<ISODATE>:[\n2024-13-01\n]\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "time without a date",
+      "input": "d<ISODATE>:[\n10:00:00\n]\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "hour out of range",
+      "input": "d<ISODATE>:[\n2024-01-15T24:00\n]\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "unterminated quoted value",
+      "input": "a:\"open\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "text after a closing quote",
+      "input": "a:\"closed\"x\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "invalid escape",
+      "input": "a:\"bad\\q\"\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "short unicode escape",
+      "input": "a:\"\\u12\"\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "surrogate escape",
+      "input": "a:\"\\ud800\"\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "raw tab inside quotes",
+      "input": "a:\"tab\there\"\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "control character in a bare value",
+      "input": "a:x\ty\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "byte order mark",
+      "input": "﻿a:1\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "second root scalar",
+      "input": "hello\nworld\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "content after a root array",
+      "input": "<int>:[\n1\n]\nx:1\n",
+      "error": true,
+      "line": 4
+    },
+    {
+      "name": "statement after a root scalar",
+      "input": "42\na:1\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "bare root scalar with a colon",
+      "input": "my-key:1\n",
+      "error": true,
+      "line": 1
+    },
+    {
+      "name": "key that is not an identifier",
+      "input": "a:1\n1st:2\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "entry value that is only a bracket",
+      "input": "a:1\nb:[\n",
+      "error": true,
+      "line": 2
+    },
+    {
+      "name": "array opener without a key inside an object",
+      "input": "a:1\n<int>:[\n]\n",
+      "error": true,
+      "line": 2
+    }
+  ]
+}

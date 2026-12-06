@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.14)
-project(ljon VERSION 0.2.0 LANGUAGES CXX)
+project(ljon VERSION 0.3.0 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 
@@ -23,6 +23,21 @@ endif()
 
 option(LJON_BUILD_EXAMPLES "Build LJON examples" OFF)
 option(LJON_BUILD_TESTS "Build LJON tests" ${LJON_IS_TOP_LEVEL})
+option(LJON_BUILD_TOOLS "Build the ljon command-line tool" ${LJON_IS_TOP_LEVEL})
+
+if(MSVC)
+    set(LJON_WARNINGS /W4 /utf-8)
+else()
+    set(LJON_WARNINGS -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
+endif()
+
+if(LJON_BUILD_TOOLS)
+    add_executable(ljon_cli tools/ljon_cli.cpp)
+    set_target_properties(ljon_cli PROPERTIES OUTPUT_NAME ljon)
+    target_link_libraries(ljon_cli PRIVATE ljon)
+    target_compile_options(ljon_cli PRIVATE ${LJON_WARNINGS})
+    install(TARGETS ljon_cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
 
 if(LJON_BUILD_EXAMPLES)
     add_executable(ljon_example ljon_example.cpp)
@@ -33,13 +48,16 @@ if(LJON_BUILD_TESTS)
     enable_testing()
     add_executable(ljon_tests tests/ljon_tests.cpp)
     target_link_libraries(ljon_tests PRIVATE ljon)
-    if(MSVC)
-        target_compile_options(ljon_tests PRIVATE /W4 /utf-8)
-    else()
-        target_compile_options(ljon_tests PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
-    endif()
+    target_compile_options(ljon_tests PRIVATE ${LJON_WARNINGS})
     add_test(NAME ljon_tests
         COMMAND ljon_tests ${CMAKE_CURRENT_SOURCE_DIR}/example.ljon)
+
+    # The language-neutral conformance fixtures, against the C++ reference
+    add_executable(ljon_fixture_tests tests/fixture_tests.cpp)
+    target_link_libraries(ljon_fixture_tests PRIVATE ljon)
+    target_compile_options(ljon_fixture_tests PRIVATE ${LJON_WARNINGS})
+    add_test(NAME ljon_fixture_tests
+        COMMAND ljon_fixture_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures)
 endif()
 
 # Installation
@@ -47,7 +65,7 @@ install(FILES ljon_parser.h
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/ljon
 )
 
-install(FILES example.ljon README.md LICENSE ljon_v0.2_specification.md
+install(FILES example.ljon README.md LICENSE ljon_v0.3_specification.md CHANGELOG.md
     DESTINATION ${CMAKE_INSTALL_DOCDIR}
 )
 

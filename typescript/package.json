@@ -1,0 +1,10 @@
+{
+  "name": "ljon",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "LJON v0.3 reader and canonical writer (tree API)",
+  "scripts": {
+    "test": "node test_fixtures.ts"
+  }
+}

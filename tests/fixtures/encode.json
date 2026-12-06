@@ -1,0 +1,505 @@
+{
+  "version": "0.3",
+  "category": "encode",
+  "tests": [
+    {
+      "name": "root int",
+      "input": 42,
+      "expected": "42\n"
+    },
+    {
+      "name": "root string",
+      "input": "hello world",
+      "expected": "hello world\n"
+    },
+    {
+      "name": "root string with a colon",
+      "input": "a:b",
+      "expected": "\"a:b\"\n"
+    },
+    {
+      "name": "root string array",
+      "input": [
+        "<x",
+        ";",
+        "~",
+        "",
+        "42"
+      ],
+      "expected": "<string>:[\n  <x\n  ;\n  \"~\"\n  \"\"\n  42\n]\n"
+    },
+    {
+      "name": "root null",
+      "input": null,
+      "expected": "~\n"
+    },
+    {
+      "name": "root bool",
+      "input": true,
+      "expected": "true\n"
+    },
+    {
+      "name": "root float",
+      "input": 1.5,
+      "expected": "1.5\n"
+    },
+    {
+      "name": "root numeric string",
+      "input": "42",
+      "expected": "\"42\"\n"
+    },
+    {
+      "name": "root string starting with a closer",
+      "input": "]x",
+      "expected": "\"]x\"\n"
+    },
+    {
+      "name": "empty object",
+      "input": {},
+      "expected": ""
+    },
+    {
+      "name": "empty array",
+      "input": [],
+      "expected": "<any>:[\n]\n"
+    },
+    {
+      "name": "entry quoting",
+      "input": {
+        "a": "x",
+        "b": "true",
+        "c": "01",
+        "d": " pad",
+        "e": "[",
+        "f": "~",
+        "g": "a,b",
+        "h": "#x",
+        "i": "l1\nl2",
+        "j": "q\"q",
+        "k": "back\\slash",
+        "l": "1.5",
+        "m": "",
+        "n": "tab\there",
+        "o": "\u0001"
+      },
+      "expected": "a:x\nb:\"true\"\nc:01\nd:\" pad\"\ne:\"[\"\nf:\"~\"\ng:a,b\nh:#x\ni:\"l1\\nl2\"\nj:q\"q\nk:back\\slash\nl:\"1.5\"\nm:\"\"\nn:\"tab\\there\"\no:\"\\u0001\"\n"
+    },
+    {
+      "name": "entry scalars",
+      "input": {
+        "i": 1,
+        "f": 2.5,
+        "big": 1e+300,
+        "small": 1.5e-09,
+        "t": true,
+        "n": null
+      },
+      "expected": "i:1\nf:2.5\nbig:1e+300\nsmall:1.5e-9\nt:true\nn:~\n"
+    },
+    {
+      "name": "keys",
+      "input": {
+        "my key": 1,
+        "": 2,
+        "ok_1": 3,
+        "1st": 4,
+        "a:b": 5
+      },
+      "expected": "\"my key\":1\n\"\":2\nok_1:3\n\"1st\":4\n\"a:b\":5\n"
+    },
+    {
+      "name": "nested objects",
+      "input": {
+        "a": {
+          "b": {
+            "c": 1
+          },
+          "d": {}
+        },
+        "e": 2
+      },
+      "expected": "a:\n  b:\n    c:1\n  ;\n  d:\n  ;\n;\ne:2\n"
+    },
+    {
+      "name": "float formatting",
+      "input": {
+        "v": [
+          1.5,
+          1e+21,
+          1e-07,
+          1e-06,
+          123456789.125,
+          5e-324,
+          -2.5e-10,
+          1.7976931348623157e+308
+        ]
+      },
+      "expected": "v<float>:[\n  1.5\n  1e+21\n  1e-7\n  0.000001\n  123456789.125\n  5e-324\n  -2.5e-10\n  1.7976931348623157e+308\n]\n"
+    },
+    {
+      "name": "int array",
+      "input": {
+        "v": [
+          1,
+          -2,
+          3
+        ]
+      },
+      "expected": "v<int>:[\n  1\n  -2\n  3\n]\n"
+    },
+    {
+      "name": "ints and floats make a float array",
+      "input": {
+        "v": [
+          1,
+          2.5
+        ]
+      },
+      "expected": "v<float>:[\n  1\n  2.5\n]\n",
+      "lossy": true
+    },
+    {
+      "name": "bool array",
+      "input": {
+        "v": [
+          true,
+          false
+        ]
+      },
+      "expected": "v<bool>:[\n  true\n  false\n]\n"
+    },
+    {
+      "name": "string array quoting",
+      "input": {
+        "v": [
+          "#x",
+          "]",
+          "]5",
+          "a,b",
+          "<b>",
+          ":",
+          " x",
+          "",
+          "true",
+          "1",
+          "~"
+        ]
+      },
+      "expected": "v<string>:[\n  \"#x\"\n  \"]\"\n  \"]5\"\n  a,b\n  <b>\n  :\n  \" x\"\n  \"\"\n  true\n  1\n  \"~\"\n]\n"
+    },
+    {
+      "name": "nullable arrays",
+      "input": {
+        "a": [
+          1,
+          null,
+          3
+        ],
+        "b": [
+          null,
+          "x"
+        ],
+        "c": [
+          null,
+          null
+        ]
+      },
+      "expected": "a<int?>:[\n  1\n  ~\n  3\n]\nb<string?>:[\n  ~\n  x\n]\nc<any>:[\n  ~\n  ~\n]\n"
+    },
+    {
+      "name": "mixed scalars make an any array",
+      "input": {
+        "v": [
+          "a",
+          1,
+          "1",
+          "<b>",
+          ":",
+          true,
+          "true",
+          null
+        ]
+      },
+      "expected": "v<any>:[\n  a\n  1\n  \"1\"\n  \"<b>\"\n  \":\"\n  true\n  \"true\"\n  ~\n]\n"
+    },
+    {
+      "name": "uniform objects make a compound array",
+      "input": {
+        "users": [
+          {
+            "id": 1,
+            "name": "Ada",
+            "admin": true
+          },
+          {
+            "id": 2,
+            "name": "Smith, John",
+            "admin": false
+          }
+        ]
+      },
+      "expected": "users<{id<int>,name<string>,admin<bool>}>:[\n  1,Ada,true\n  2,\"Smith, John\",false\n]\n"
+    },
+    {
+      "name": "column types",
+      "input": {
+        "v": [
+          {
+            "a": 1,
+            "b": null,
+            "c": "x",
+            "d": 1,
+            "e": null
+          },
+          {
+            "a": 2.5,
+            "b": "y",
+            "c": 3,
+            "d": null,
+            "e": null
+          }
+        ]
+      },
+      "expected": "v<{a<float>,b<string?>,c,d<int?>,e}>:[\n  1,~,x,1,~\n  2.5,y,3,~,~\n]\n",
+      "lossy": true
+    },
+    {
+      "name": "key order may differ between rows",
+      "input": {
+        "v": [
+          {
+            "a": 1,
+            "b": 2
+          },
+          {
+            "b": 3,
+            "a": 4
+          }
+        ]
+      },
+      "expected": "v<{a<int>,b<int>}>:[\n  1,2\n  4,3\n]\n",
+      "lossy": true
+    },
+    {
+      "name": "cell quoting",
+      "input": {
+        "v": [
+          {
+            "a": "x,y",
+            "b": "#h"
+          },
+          {
+            "a": "]",
+            "b": "~"
+          },
+          {
+            "a": "<b>",
+            "b": ":"
+          }
+        ]
+      },
+      "expected": "v<{a<string>,b<string>}>:[\n  \"x,y\",\"#h\"\n  \"]\",\"~\"\n  <b>,:\n]\n"
+    },
+    {
+      "name": "nested field groups",
+      "input": {
+        "o": [
+          {
+            "id": 1,
+            "customer": {
+              "name": "Ada",
+              "cc": "DK"
+            },
+            "total": 99.5
+          },
+          {
+            "id": 2,
+            "customer": {
+              "name": "Bob",
+              "cc": "UK"
+            },
+            "total": 149
+          }
+        ]
+      },
+      "expected": "o<{id<int>,customer<{name<string>,cc<string>}>,total<float>}>:[\n  1,Ada,DK,99.5\n  2,Bob,UK,149\n]\n",
+      "lossy": true
+    },
+    {
+      "name": "quoted field names",
+      "input": {
+        "v": [
+          {
+            "first name": "Ada",
+            "n": 1
+          }
+        ]
+      },
+      "expected": "v<{\"first name\"<string>,n<int>}>:[\n  Ada,1\n]\n"
+    },
+    {
+      "name": "non-uniform objects make an any array",
+      "input": {
+        "v": [
+          {
+            "a": 1
+          },
+          {
+            "a": 1,
+            "b": 2
+          }
+        ]
+      },
+      "expected": "v<any>:[\n  :\n    a:1\n  ;\n  :\n    a:1\n    b:2\n  ;\n]\n"
+    },
+    {
+      "name": "objects holding arrays make an any array",
+      "input": {
+        "v": [
+          {
+            "a": [
+              1
+            ]
+          },
+          {
+            "a": []
+          }
+        ]
+      },
+      "expected": "v<any>:[\n  :\n    a<int>:[\n      1\n    ]\n  ;\n  :\n    a<any>:[\n    ]\n  ;\n]\n"
+    },
+    {
+      "name": "a null among objects makes an any array",
+      "input": {
+        "v": [
+          {
+            "a": 1
+          },
+          null
+        ]
+      },
+      "expected": "v<any>:[\n  :\n    a:1\n  ;\n  ~\n]\n"
+    },
+    {
+      "name": "a null among nested objects makes an any array",
+      "input": {
+        "v": [
+          {
+            "a": {
+              "x": 1
+            }
+          },
+          {
+            "a": null
+          }
+        ]
+      },
+      "expected": "v<any>:[\n  :\n    a:\n      x:1\n    ;\n  ;\n  :\n    a:~\n  ;\n]\n"
+    },
+    {
+      "name": "empty objects make an any array",
+      "input": {
+        "v": [
+          {},
+          {}
+        ]
+      },
+      "expected": "v<any>:[\n  :\n  ;\n  :\n  ;\n]\n"
+    },
+    {
+      "name": "nested arrays",
+      "input": {
+        "v": [
+          [
+            1,
+            2
+          ],
+          [],
+          [
+            "a"
+          ],
+          [
+            [
+              true
+            ]
+          ]
+        ]
+      },
+      "expected": "v<any>:[\n  <int>:[\n    1\n    2\n  ]\n  <any>:[\n  ]\n  <string>:[\n    a\n  ]\n  <any>:[\n    <bool>:[\n      true\n    ]\n  ]\n]\n"
+    },
+    {
+      "name": "root array of objects",
+      "input": [
+        {
+          "id": 1
+        },
+        {
+          "id": 2
+        }
+      ],
+      "expected": "<{id<int>}>:[\n  1\n  2\n]\n"
+    },
+    {
+      "name": "untyped: fields and arrays",
+      "input": {
+        "users": [
+          {
+            "id": 1,
+            "name": "Ada"
+          },
+          {
+            "id": 2,
+            "name": "7"
+          }
+        ],
+        "n": [
+          1,
+          2
+        ],
+        "s": [
+          "1",
+          "a"
+        ]
+      },
+      "expected": "users<{id,name}>:[\n  1,Ada\n  2,\"7\"\n]\nn<any>:[\n  1\n  2\n]\ns<any>:[\n  \"1\"\n  a\n]\n",
+      "options": {
+        "untyped": true
+      }
+    },
+    {
+      "name": "counts",
+      "input": {
+        "v": [
+          1,
+          2
+        ],
+        "w": [
+          [
+            1
+          ],
+          {
+            "a": 1
+          }
+        ],
+        "e": []
+      },
+      "expected": "v<int>:[\n  1\n  2\n]2\nw<any>:[\n  <int>:[\n    1\n  ]1\n  :\n    a:1\n  ;\n]2\ne<any>:[\n]0\n",
+      "options": {
+        "counts": true
+      }
+    },
+    {
+      "name": "unicode stays literal",
+      "input": {
+        "s": "café 😀",
+        "é": 1
+      },
+      "expected": "s:café 😀\n\"é\":1\n"
+    },
+    {
+      "name": "root string starting with U+FEFF",
+      "input": "﻿x",
+      "expected": "\"﻿x\"\n"
+    }
+  ]
+}

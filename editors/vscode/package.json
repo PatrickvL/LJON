@@ -1,0 +1,24 @@
+{
+  "name": "ljon",
+  "displayName": "LJON",
+  "description": "Syntax highlighting for LJON (Line-based JSON-like Object Notation)",
+  "version": "0.3.0",
+  "publisher": "ljon",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/PatrickvL/LJON" },
+  "engines": { "vscode": "^1.60.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "ljon",
+        "aliases": ["LJON", "ljon"],
+        "extensions": [".ljon"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      { "language": "ljon", "scopeName": "source.ljon", "path": "./syntaxes/ljon.tmLanguage.json" }
+    ]
+  }
+}

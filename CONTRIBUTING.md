@@ -1,6 +1,6 @@
-# Contributing to LJON Parser
+# Contributing to LJON
 
-Thank you for considering contributing to the LJON Parser project!
+Thank you for considering contributing to LJON!
 
 ## How to Contribute
 
@@ -18,7 +18,7 @@ If you find a bug, please create an issue with:
 Feature requests are welcome! Please create an issue describing:
 - The enhancement you'd like to see
 - Why it would be useful
-- How it aligns with the LJON v0.2 specification
+- How it fits the [LJON v0.3 specification](ljon_v0.3_specification.md) and the [versioning policy](CHANGELOG.md)
 
 ### Pull Requests
 
@@ -26,7 +26,7 @@ Feature requests are welcome! Please create an issue describing:
 2. Create a feature branch (`git checkout -b feature/amazing-feature`)
 3. Make your changes
 4. Ensure code compiles without warnings with C++17
-5. Add tests for your change to `tests/ljon_tests.cpp` and run the suite
+5. Add tests for your change (see Testing below) and run the suites
 6. Commit your changes (`git commit -m 'Add amazing feature'`)
 7. Push to your branch (`git push origin feature/amazing-feature`)
 8. Open a Pull Request
@@ -36,25 +36,26 @@ Feature requests are welcome! Please create an issue describing:
 - Follow existing code style and conventions
 - Use meaningful variable and function names
 - Add comments for complex logic
-- Keep header-only design (single `ljon_parser.h` file)
-- Maintain C++17 compatibility
+- Keep the C++ library header-only (single `ljon_parser.h` file) and C++17
+- Keep the Python and TypeScript implementations single-module
 - Avoid adding external dependencies
 
 ### Testing
 
-Every change needs a test in [`tests/ljon_tests.cpp`](tests/ljon_tests.cpp):
-- A bug fix adds the input that showed the bug
-- A new rule adds both an accepted and a rejected input, with the expected line and message
-- Anything the reader accepts must survive a write and re-read unchanged
+- A change to what the format accepts, rejects or writes adds cases to the conformance fixtures in [`tests/fixtures/`](tests/fixtures/README.md): an accepted and a rejected input (with the expected line), or a JSON value with its canonical text. All three implementations must pass them.
+- A change to the C++ API (event reader, writers, formatter, value model) adds a test to [`tests/ljon_tests.cpp`](tests/ljon_tests.cpp).
+- A bug fix adds the input that showed the bug.
+- Anything a reader accepts must survive a write and re-read unchanged.
 
-Run the suite with `ctest` (see below). CI runs it with GCC, Clang, sanitizers, macOS and MSVC.
+CI runs the C++ suites with GCC, Clang, sanitizers, macOS and MSVC, and the fixtures with Python and Node.
 
 ### Specification Compliance
 
-All changes must comply with the [LJON v0.2 specification](ljon_v0.2_specification.md). A change to the format itself updates the specification, the tests and the implementation together. The parser must:
+The [specification](ljon_v0.3_specification.md) is the authority. A change to the format updates the specification, the fixtures, all three implementations and [CHANGELOG.md](CHANGELOG.md) together, and follows the versioning policy there. Every reader must:
 - Reject every input the specification does not allow, with a line number
 - Never repair, truncate or skip input
-- Stay line-driven and non-recursive
+
+The C++ reader must also stay line-driven and non-recursive.
 
 ## Development Setup
 
@@ -65,7 +66,10 @@ mkdir build && cd build
 cmake .. -DLJON_BUILD_EXAMPLES=ON
 cmake --build .
 ctest --output-on-failure
-./ljon_example
+./ljon_example ../example.ljon
+cd ..
+python3 python/test_fixtures.py
+node typescript/test_fixtures.ts
 ```
 
 ## Questions?
